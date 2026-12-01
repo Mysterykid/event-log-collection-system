@@ -4,5 +4,7 @@ sqlalchemy>=2.0
 jinja2>=3.1
 python-multipart>=0.0.9
 itsdangerous>=2.1
+cryptography>=42      # encrypts stored tokens / API keys
+psutil>=5.9           # server CPU, memory and disk for the admin dashboard
 # PostgreSQL driver - needed on the AWS server (not for local SQLite development)
 # psycopg[binary]>=3.2

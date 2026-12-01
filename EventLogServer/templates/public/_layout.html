@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "_macros.html" import flashes %}
+{% block body_class %}public{% endblock %}
+{% block body %}
+<header class="pub-header">
+  <a class="brand" href="/"><img src="{{ url_for('static', path='img/logo.svg') }}" alt="" width="30" height="30"><span>EventLog</span></a>
+  <nav class="pub-nav">
+    {% if user %}
+      <a class="btn btn-primary" href="{{ '/admin' if user.is_admin else '/overview' }}">Go to dashboard</a>
+    {% else %}
+      <a class="btn btn-ghost" href="/login">Log in</a>
+      <a class="btn btn-primary" href="/signup">Sign up</a>
+    {% endif %}
+  </nav>
+</header>
+<main class="pub-main">
+  <div class="pub-flashes">{{ flashes(messages) }}</div>
+  {% block content %}{% endblock %}
+</main>
+<footer class="pub-footer">
+  Multi-Platform Event Log Collection System &middot; v{{ app_version }}
+</footer>
+{% endblock %}

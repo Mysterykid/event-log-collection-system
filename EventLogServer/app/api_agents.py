@@ -10,11 +10,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import config
+from . import config, store
 from .db import get_db
-from .identity import (IdSpaceFull, key_pointer, make_agent_id, make_api_key, new_agent_number,
-                       os_code)
-from .models import Agent, EnrollmentToken, Event, utcnow
+from .identity import key_pointer, make_api_key, os_code
+from .models import Agent, Event, utcnow
 from .schemas import (EventBatch, EventBatchResponse, HeartbeatRequest, HeartbeatResponse,
                       RegisterRequest, RegisterResponse)
 from .security import client_ip, current_agent, sha256, to_utc_naive
@@ -37,41 +36,33 @@ async def json_body(request: Request) -> dict:
 # ------------------------------------------------------------------ register
 @router.post("/agents/register", response_model=RegisterResponse)
 def register(req: RegisterRequest, request: Request, db: Session = Depends(get_db)):
-    """Exchange an enrollment token for an agent ID + API key.
-    A device that registers again (same hostname + MAC) keeps its ID and history
-    and simply gets a new key."""
-    token = db.scalar(select(EnrollmentToken).where(
-        EnrollmentToken.token_hash == sha256(req.enrollment_token)))
-    if token is None or not token.usable():
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid, expired or used-up enrollment token")
-
+    """Exchange the enrollment token of a device (added by its owner on the
+    website) for the API key. Each token works once and only for 48 hours,
+    and only from the platform chosen when the device was added."""
+    agent = db.scalar(select(Agent).where(Agent.token_hash == sha256(req.enrollment_token)))
+    if agent is None or agent.token_expires_at is None or agent.token_expires_at < utcnow():
+        request.state.auth_failed = True
+        raise HTTPException(status.HTTP_403_FORBIDDEN,
+                            "Invalid or expired enrollment token - generate a new one on the website")
     try:
         code = os_code(req.platform)
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc))
+    if code != agent.os_code:
+        want = "Windows" if agent.os_code == "01" else "Linux"
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            f"This token is for a {want} device but the agent runs on {req.platform}")
 
-    agent = None
-    if req.mac_address:
-        agent = db.scalar(select(Agent).where(Agent.hostname == req.hostname,
-                                              Agent.mac_address == req.mac_address))
-    if agent is None:
-        # New device: AG<random 4 digits>-<OS>-<DDMMYY>. The number is unique
-        # across all agents, so the key pointer AK<number>-<OS> is unique too.
-        try:
-            number = new_agent_number(lambda n: db.scalar(
-                select(Agent.id).where(Agent.agent_number == n)) is not None)
-        except IdSpaceFull as exc:
-            raise HTTPException(status.HTTP_507_INSUFFICIENT_STORAGE, str(exc))
-        agent = Agent(id=make_agent_id(number, code), agent_number=number, os_code=code,
-                      hostname=req.hostname, platform=req.platform)
-        db.add(agent)
-
-    # Same device registering again keeps its ID/number and gets a new secret.
     api_key = make_api_key(agent.agent_number, agent.os_code)
+    now = utcnow()
+    agent.status = "active"
     agent.key_pointer = key_pointer(agent.agent_number, agent.os_code)
     agent.api_key_hash = sha256(api_key)
+    agent.next_key_hash, agent.next_key_enc = None, ""
+    agent.token_hash, agent.token_enc, agent.token_expires_at = None, "", None   # used once
     agent.revoked = False
-    agent.platform = req.platform
+    agent.hostname = req.hostname
+    agent.platform = "Windows" if code == "01" else "Linux"
     agent.os_name = req.os_name
     agent.ip_address = req.ip_address
     agent.mac_address = req.mac_address
@@ -79,13 +70,11 @@ def register(req: RegisterRequest, request: Request, db: Session = Depends(get_d
     agent.is_admin = req.is_admin
     agent.device_info = req.device_info
     agent.public_ip = client_ip(request)
-    agent.last_seen = utcnow()
-    token.uses += 1
-    try:
-        db.commit()
-    except IntegrityError:          # two new devices drew the same number at the same moment
-        db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, "Registration clash, please try again")
+    agent.registered_at = agent.registered_at or now
+    agent.last_seen = now
+    agent.offline_alerted = False
+    db.commit()
+    request.state.agent_id = agent.id
     return RegisterResponse(agent_id=agent.id, api_key=api_key,
                             upload_interval=config.UPLOAD_INTERVAL_SECONDS)
 
@@ -102,9 +91,13 @@ def heartbeat(req: HeartbeatRequest, agent: Agent = Depends(current_agent),
     agent.queue_length = req.queue_length
     if req.device_info:
         agent.device_info = req.device_info
+    # key rotation: hand over the new key; the old one keeps working until the
+    # agent uses the new one (see security.current_agent)
+    new_key = store.decrypt(agent.next_key_enc) if agent.next_key_hash else ""
     db.commit()
     return HeartbeatResponse(status="ok", server_time=utcnow(),
-                             upload_interval=config.UPLOAD_INTERVAL_SECONDS)
+                             upload_interval=config.UPLOAD_INTERVAL_SECONDS,
+                             new_api_key=new_key or None)
 
 
 # -------------------------------------------------------------------- upload

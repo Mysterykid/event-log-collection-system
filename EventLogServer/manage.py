@@ -1,9 +1,14 @@
-"""Admin command line for the server.
+"""Server command line (run on the server itself).
 
-  python manage.py create-user admin --role admin
-  python manage.py create-token --label "Lab PCs" --uses 10 --days 7
-  python manage.py list-tokens | revoke-token ID
-  python manage.py list-agents | revoke-agent AGENT_ID
+The administrator account can only be created here - the website sign-up
+page creates normal users only.
+
+  python manage.py create-admin admin --email admin@example.com
+  python manage.py create-user ali --email ali@example.com
+  python manage.py reset-password USERNAME
+  python manage.py list-users
+  python manage.py list-agents
+  python manage.py revoke-agent AGENT_ID
   python manage.py purge [--days 90]      delete events older than the retention period
 """
 
@@ -11,64 +16,76 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import re
 import sys
 from datetime import timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 
 from app import config
 from app.db import SessionLocal, init_db
-from app.models import Agent, EnrollmentToken, Event, User, utcnow
-from app.security import hash_password, new_enrollment_token, sha256
+from app.models import Agent, Event, User, utcnow
+from app.security import hash_password, password_problem
+
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
+
+
+def _ask_password(a, username: str) -> str:
+    pw = a.password or getpass.getpass("Password: ")
+    problem = password_problem(pw, username)
+    if problem:
+        sys.exit(problem)
+    if not a.password and pw != getpass.getpass("Repeat password: "):
+        sys.exit("Passwords do not match")
+    return pw
+
+
+def _create(a, db, role: str):
+    if not USERNAME_RE.match(a.username):
+        sys.exit("Username: 3-32 characters, letters, numbers, _ . -")
+    if db.scalar(select(User).where(func.lower(User.username) == a.username.lower())):
+        sys.exit(f"User '{a.username}' already exists")
+    email = (a.email or f"{a.username}@localhost").strip().lower()
+    if db.scalar(select(User).where(User.email == email)):
+        sys.exit(f"E-mail '{email}' is already used")
+    pw = _ask_password(a, a.username)
+    db.add(User(username=a.username, email=email, full_name=a.name or a.username,
+                password_hash=hash_password(pw), role=role))
+    db.commit()
+    print(f"Created {role} '{a.username}'")
+
+
+def create_admin(a, db):
+    _create(a, db, "admin")
 
 
 def create_user(a, db):
-    if db.scalar(select(User).where(User.username == a.username)):
-        sys.exit(f"User '{a.username}' already exists")
-    pw = a.password or getpass.getpass("Password: ")
-    if len(pw) < 8:
-        sys.exit("Password must be at least 8 characters")
-    if not a.password and pw != getpass.getpass("Repeat password: "):
-        sys.exit("Passwords do not match")
-    db.add(User(username=a.username, password_hash=hash_password(pw), role=a.role))
+    _create(a, db, "user")
+
+
+def reset_password(a, db):
+    u = db.scalar(select(User).where(User.username == a.username))
+    if not u:
+        sys.exit("No such user")
+    u.password_hash = hash_password(_ask_password(a, u.username))
+    u.password_changed_at = utcnow()           # logs out existing sessions
+    u.failed_logins, u.locked_until = 0, None
     db.commit()
-    print(f"Created {a.role} user '{a.username}'")
+    print(f"Password changed for '{u.username}'")
 
 
-def create_token(a, db):
-    token = new_enrollment_token()
-    expires = utcnow() + timedelta(days=a.days) if a.days else None
-    db.add(EnrollmentToken(token_hash=sha256(token), label=a.label, max_uses=a.uses,
-                           expires_at=expires))
-    db.commit()
-    print("Enrollment token (shown only once - copy it now):\n")
-    print(f"    {token}\n")
-    print(f"Uses: {'unlimited' if a.uses == 0 else a.uses}   "
-          f"Expires: {expires:%Y-%m-%d %H:%M} UTC" if expires else
-          f"Uses: {'unlimited' if a.uses == 0 else a.uses}   Expires: never")
-
-
-def list_tokens(a, db):
-    for t in db.scalars(select(EnrollmentToken).order_by(EnrollmentToken.id)):
-        state = "usable" if t.usable() else ("revoked" if t.revoked else "expired/used up")
-        print(f"#{t.id:<4} {t.label[:30]:<30} uses {t.uses}/{t.max_uses or 'unlimited'}  "
-              f"expires {t.expires_at or 'never'}  [{state}]")
-
-
-def revoke_token(a, db):
-    t = db.get(EnrollmentToken, a.id)
-    if not t:
-        sys.exit("No such token")
-    t.revoked = True
-    db.commit()
-    print(f"Token #{a.id} revoked")
+def list_users(a, db):
+    for u in db.scalars(select(User).order_by(User.role, User.username)):
+        n = db.scalar(select(func.count()).select_from(Agent).where(Agent.owner_id == u.id))
+        print(f"{u.username:<20} {u.role:<6} {u.email:<30} devices {n:<3} "
+              f"{'active' if u.is_active else 'DISABLED'}  last login {u.last_login or '-'}")
 
 
 def list_agents(a, db):
-    for ag in db.scalars(select(Agent).order_by(Agent.hostname)):
-        print(f"{ag.id}  key {ag.key_pointer}_...  {ag.hostname:<20} {ag.platform:<8} {ag.ip_address:<16} {ag.mac_address:<18} "
-              f"events {ag.events_received:<7} last seen {ag.last_seen or '-'}"
-              f"{'  [REVOKED]' if ag.revoked else ''}")
+    for ag in db.scalars(select(Agent).order_by(Agent.owner_id, Agent.name)):
+        print(f"{ag.id}  {ag.key_pointer or '-':<10} owner {ag.owner.username:<14} {ag.name[:20]:<20} "
+              f"{ag.status:<8} {ag.hostname[:18]:<18} events {ag.events_received:<7} "
+              f"last seen {ag.last_seen or '-'}{'  [REVOKED]' if ag.revoked else ''}")
 
 
 def revoke_agent(a, db):
@@ -77,7 +94,7 @@ def revoke_agent(a, db):
         sys.exit("No such agent")
     ag.revoked = True
     db.commit()
-    print(f"Agent {ag.hostname} revoked - its key no longer works")
+    print(f"Agent {ag.id} revoked - its key no longer works")
 
 
 def purge(a, db):
@@ -91,16 +108,16 @@ def purge(a, db):
 def main():
     p = argparse.ArgumentParser(description="Event Log Server admin tool")
     sub = p.add_subparsers(dest="cmd", required=True)
-    s = sub.add_parser("create-user"); s.add_argument("username")
-    s.add_argument("--role", choices=["admin", "viewer"], default="viewer")
-    s.add_argument("--password", help="(avoid on shared machines; prompts if omitted)")
-    s.set_defaults(fn=create_user)
-    s = sub.add_parser("create-token"); s.add_argument("--label", default="")
-    s.add_argument("--uses", type=int, default=1, help="0 = unlimited")
-    s.add_argument("--days", type=int, default=7, help="0 = never expires")
-    s.set_defaults(fn=create_token)
-    sub.add_parser("list-tokens").set_defaults(fn=list_tokens)
-    s = sub.add_parser("revoke-token"); s.add_argument("id", type=int); s.set_defaults(fn=revoke_token)
+    for name, fn in (("create-admin", create_admin), ("create-user", create_user)):
+        s = sub.add_parser(name)
+        s.add_argument("username")
+        s.add_argument("--email", default="")
+        s.add_argument("--name", default="", help="full name")
+        s.add_argument("--password", help="(avoid on shared machines; prompts if omitted)")
+        s.set_defaults(fn=fn)
+    s = sub.add_parser("reset-password"); s.add_argument("username")
+    s.add_argument("--password"); s.set_defaults(fn=reset_password)
+    sub.add_parser("list-users").set_defaults(fn=list_users)
     sub.add_parser("list-agents").set_defaults(fn=list_agents)
     s = sub.add_parser("revoke-agent"); s.add_argument("agent_id"); s.set_defaults(fn=revoke_agent)
     s = sub.add_parser("purge"); s.add_argument("--days", type=int); s.set_defaults(fn=purge)

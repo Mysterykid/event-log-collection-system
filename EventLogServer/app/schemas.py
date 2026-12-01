@@ -68,11 +68,14 @@ class HeartbeatResponse(BaseModel):
     status: str
     server_time: datetime
     upload_interval: int
+    new_api_key: Optional[str] = None      # set after the owner rotated the key
 
 
 # ------------------------------------------------------------------ read API
 class AgentOut(BaseModel):
     id: str
+    name: str
+    status: str                 # pending | active
     key_pointer: str            # e.g. AK4831-01 - identifies the key, not secret
     hostname: str
     platform: str

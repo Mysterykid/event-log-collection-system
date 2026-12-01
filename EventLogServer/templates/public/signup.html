@@ -1,0 +1,37 @@
+{% extends "public/_layout.html" %}
+{% block title %}Sign up{% endblock %}
+{% macro err(name) %}{% if errors and errors[name] %}<span class="field-error">{{ errors[name] }}</span>{% endif %}{% endmacro %}
+{% block content %}
+<div class="auth-card">
+  <h1>Create your account</h1>
+  <p class="muted">Monitor the logs of your own Windows and Linux devices.</p>
+  {% if errors %}<div class="flash flash-error" role="alert">Please fix the highlighted fields.</div>{% endif %}
+  <form method="post" action="/signup" class="form" novalidate>
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <label>Full name
+      <input name="full_name" value="{{ form.full_name }}" maxlength="128" autocomplete="name">
+    </label>
+    <label class="{{ 'invalid' if errors and errors.username }}">Username
+      <input name="username" value="{{ form.username }}" required maxlength="32" autocomplete="username">
+      <span class="hint">3-32 characters: letters, numbers, _ . -</span>
+      {{ err("username") }}
+    </label>
+    <label class="{{ 'invalid' if errors and errors.email }}">E-mail
+      <input type="email" name="email" value="{{ form.email }}" required maxlength="255" autocomplete="email">
+      {{ err("email") }}
+    </label>
+    <label class="{{ 'invalid' if errors and errors.password }}">Password
+      <span class="pw-wrap"><input type="password" name="password" required minlength="8" maxlength="128" autocomplete="new-password">
+        <button type="button" class="pw-toggle" aria-label="Show password">Show</button></span>
+      <span class="hint">At least 8 characters, with three of: lowercase, uppercase, numbers, symbols.</span>
+      {{ err("password") }}
+    </label>
+    <label class="{{ 'invalid' if errors and errors.password2 }}">Repeat password
+      <input type="password" name="password2" required maxlength="128" autocomplete="new-password">
+      {{ err("password2") }}
+    </label>
+    <button class="btn btn-primary btn-block" type="submit">Sign up</button>
+  </form>
+  <p class="auth-switch">Already have an account? <a href="/login">Log in</a></p>
+</div>
+{% endblock %}

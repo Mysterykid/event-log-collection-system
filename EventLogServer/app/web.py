@@ -1,0 +1,102 @@
+"""Shared helpers for the server-rendered website (Jinja2 templates)."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any, Optional
+
+from fastapi import Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.templating import Jinja2Templates
+
+from . import __version__, config
+from .models import User
+from .security import csrf_token
+
+templates = Jinja2Templates(directory=str(config.BASE_DIR / "templates"))
+
+# sidebar menus by role: (url, label, icon)
+USER_NAV = [
+    ("/overview", "Overview", "grid"),
+    ("/devices", "Devices", "monitor"),
+    ("/logs", "Log Explorer", "list"),
+    ("/alerts", "Alerts", "bell"),
+    ("/reports", "Reports", "file"),
+]
+ADMIN_NAV = [
+    ("/admin", "System Dashboard", "activity"),
+    ("/admin/agents", "Agents & Keys", "key"),
+    ("/admin/users", "Users", "users"),
+    ("/admin/traffic", "Traffic Monitor", "wave"),
+    ("/admin/settings", "Settings", "settings"),
+    ("/admin/reports", "Reports", "file"),
+]
+
+
+def home_for(user: User) -> str:
+    return "/admin" if user.is_admin else "/overview"
+
+
+def iso_utc(dt: Optional[datetime]) -> str:
+    """Times are stored as naive UTC; the browser converts them to local time."""
+    return dt.replace(tzinfo=timezone.utc).isoformat() if dt else ""
+
+
+templates.env.filters["iso"] = iso_utc
+templates.env.globals["app_version"] = __version__
+
+
+def flash(request: Request, message: str, kind: str = "info") -> None:
+    request.session.setdefault("flash", []).append([kind, message])
+
+
+def render(request: Request, name: str, user: Optional[User] = None, status_code: int = 200,
+           **ctx: Any) -> HTMLResponse:
+    messages = request.session.pop("flash", []) if "flash" in request.session else []
+    nav = (ADMIN_NAV if user.is_admin else USER_NAV) if user else []
+    return templates.TemplateResponse(request, name, {
+        "user": user, "nav": nav, "path": request.url.path, "messages": messages,
+        "csrf": csrf_token(request), **ctx}, status_code=status_code)
+
+
+def redirect(url: str) -> RedirectResponse:
+    return RedirectResponse(url, status_code=303)
+
+
+def safe_next(url: Optional[str]) -> str:
+    """Only allow redirects to pages on this site (blocks open-redirect tricks)."""
+    if url and url.startswith("/") and not url.startswith("//") and "\\" not in url:
+        return url
+    return ""
+
+
+class SecurityHeaders:
+    """Adds browser security headers to every website response."""
+
+    CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+           "script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; "
+           "form-action 'self'")
+
+    def __init__(self, app) -> None:
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        path = scope.get("path", "")
+        docs = path.startswith(("/docs", "/redoc", "/openapi"))
+
+        async def send_wrapper(message):
+            if message["type"] == "http.response.start":
+                headers = list(message.get("headers", []))
+                headers += [(b"x-content-type-options", b"nosniff"),
+                            (b"referrer-policy", b"same-origin")]
+                if not docs:          # Swagger UI loads its files from a CDN
+                    headers += [(b"x-frame-options", b"DENY"),
+                                (b"content-security-policy", self.CSP.encode())]
+                if not path.startswith(("/static", "/api")):
+                    headers.append((b"cache-control", b"no-store"))
+                message["headers"] = headers
+            await send(message)
+
+        await self.app(scope, receive, send_wrapper)

@@ -1,0 +1,10 @@
+{% extends "app/_layout.html" if user else "public/_layout.html" %}
+{% from "_macros.html" import icon %}
+{% block content %}
+<div class="card empty-state error-state">
+  {{ icon("alert", 40) }}
+  <h2>{{ code }} &ndash; {{ title }}</h2>
+  <p>{{ detail }}</p>
+  <a class="btn btn-primary" href="{{ ('/admin' if user.is_admin else '/overview') if user else '/' }}">Back to {{ "dashboard" if user else "home" }}</a>
+</div>
+{% endblock %}

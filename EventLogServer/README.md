@@ -10,13 +10,14 @@ The data is stored in a database and served to the monitoring dashboard.
 │ collect -> offline  │ ──────────────────► │ /api/v1/agents/register  │   │ agents       │
 │ queue -> upload     │   X-Agent-Key       │ /api/v1/logs             │──►│ events       │
 │ heartbeat (1/30 s)  │                     │ /api/v1/agents/heartbeat │   │ users        │
-└─────────────────────┘                     │ /api/v1/events, /stats   │   │ enrollment   │
-                         dashboard login ──►│ (read API for dashboard) │   │   tokens     │
+└─────────────────────┘                     │ website (Jinja2 pages)   │   │ alerts       │
+                       browser (user/admin)►│ /api/v1/events, /stats   │   │ settings ... │
                                             └──────────────────────────┘   └──────────────┘
 ```
 
-**Status:** step 1 of the plan is done (API, database, admin tool, and the agent uploader).
-Next come the web dashboard (step 2) and deployment to AWS EC2 (step 3).
+**Status:** step 1 (API, database, agent uploader) is done. Step 2, the website, is being built
+in phases: phase 1 (database, login / sign-up, layout, welcome page) is done.
+Deployment to AWS EC2 is step 3.
 
 ## Run it locally
 
@@ -24,17 +25,21 @@ Next come the web dashboard (step 2) and deployment to AWS EC2 (step 3).
 cd "D:\FYP C Work\EventLogServer"
 python -m venv .venv           # first time only
 .venv\Scripts\python -m pip install -r requirements.txt
-.venv\Scripts\python manage.py create-user admin --role admin
-.venv\Scripts\python manage.py create-token --label "My PCs" --uses 10 --days 7
+.venv\Scripts\python manage.py create-admin admin --email admin@example.com
 .venv\Scripts\python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-* Interactive API docs: <http://127.0.0.1:8000/docs>. Click **Authorize** and log in with the admin user to try the read API.
+* Website: <http://127.0.0.1:8000>. Users create their own account with **Sign up**; the administrator
+  account can only be created with `manage.py create-admin` on the server.
+* Interactive API docs: <http://127.0.0.1:8000/docs>. Click **Authorize** and log in with a user to try the read API.
 * Local data lives in `data/eventlog.db` (SQLite). Delete the file to start fresh.
+  `data/secret.key` is created on first start (development only, see Configuration).
 
 ## Connect an agent
 
-In the agent, open the **Cloud** tab, enter the server URL and the enrollment token, then click **Register this device**.
+On the website, go to **Devices → Add device**, choose Windows or Linux and a name. You get an enrollment token
+(viewable any time on the device page, valid for 48 hours, works once).
+In the agent, open the **Cloud** tab, enter the server URL and the token, then click **Register this device**.
 Or use the command line:
 
 ```powershell
@@ -57,21 +62,26 @@ Agent ID   AG3064-01-011226              API key   AK3064-01_x7Kp2QmZ...(40 lett
   That gives room for 10,000 devices.
 * The pointer at the front of the key is **not secret**. It tells you which device a key belongs to, in logs, in the dashboard, or when revoking.
   The 40-character random part (about 238 bits) is what keeps the key secure.
-* When a device registers again (same hostname and MAC), it keeps its ID and gets a new secret. The old key stops working at once.
+* The ID is created when the user adds the device on the website. If the device must register again, the owner
+  generates a new token for it: it keeps its ID and history and gets a new secret. The old key stops working at once.
+* **Rotate key:** the new key is handed to the agent with its next heartbeat; the old key stops working as soon as
+  the agent uses the new one.
 * The date uses the server's local time, so on AWS set the server's timezone (`sudo timedatectl set-timezone Asia/Kuala_Lumpur`).
 
 ## How it works
 
 | Part | Details |
 |---|---|
-| Enrollment | The admin creates a token (`create-token`) with a use limit and an expiry date. The agent swaps it for its own **agent ID and API key**. A device that registers again (same hostname and MAC) keeps its history |
+| Enrollment | The device owner adds the device on the website and gets a token. It works **once**, only for the chosen platform, and expires after **48 hours** (then the owner can generate a new one). A device that never connects is removed after **7 days**. The token is stored hashed for lookup and encrypted so the owner can view it again |
 | Agent auth | Every call sends the `X-Agent-Key` header (`AK3064-01_...`). Keys in the wrong format are rejected before any database lookup. The server stores only the **SHA-256 hash** of each key. Revoking an agent (`revoke-agent AG3064-01-011226`) stops it immediately |
 | Key on the agent | Windows: encrypted with **DPAPI**, so only that Windows user can decrypt it. Linux: file with 600 permissions |
 | Uploads | Batches of up to 500 events, **gzip**-compressed (about 10x smaller). Limits are 1000 events and 10 MB unzipped per request, which also blocks zip bombs |
 | No duplicates | Each event has a `record_key` (a hash of its source, record ID and time), and the database has a unique constraint on (agent, record_key). Re-sending is always safe |
 | Offline | The agent keeps a local SQLite queue. If the server is unreachable it retries with back-off (15 s up to 5 min), then sends the backlog |
 | Heartbeat | Every 30 s. It updates last seen, IP, MAC and queue length. Full device info is sent every 30 min. An agent counts as offline after 3 minutes without contact |
-| Dashboard logins | Passwords are hashed with **scrypt**. Two roles: `admin` and `viewer` |
+| Website logins | Passwords are hashed with **scrypt** (random salt). Signed session cookie (HttpOnly, SameSite=Lax, Secure on HTTPS), CSRF token on every form, 5 wrong passwords lock the account for 15 minutes, 20 failures per IP per 15 minutes block that IP |
+| Roles | `user`: sees only their own devices and logs. `admin`: manages the system (agents, keys, users, settings, traffic) and **cannot read log contents** |
+| Stored secrets | Enrollment tokens and admin settings such as AI / Telegram / SMTP keys are encrypted with Fernet, using a key derived from `ELS_SECRET_KEY` |
 | Times | Stored in UTC. The API returns ISO-8601 times with `Z` |
 
 ## API
@@ -82,18 +92,18 @@ Agent ID   AG3064-01-011226              API key   AK3064-01_x7Kp2QmZ...(40 lett
 | POST | `/api/v1/agents/register` | enrollment token | Register an agent, returns its ID and key |
 | POST | `/api/v1/agents/heartbeat` | agent key | Status and device info |
 | POST | `/api/v1/logs` | agent key | Upload a batch of events |
-| GET | `/api/v1/agents` | user | List devices with online status |
-| GET | `/api/v1/agents/{id}` | user | One device, including full device info |
-| POST | `/api/v1/agents/{id}/revoke` | admin | Revoke a device's key |
+| GET | `/api/v1/agents` | user | List own devices with online status |
+| GET | `/api/v1/agents/{id}` | user | One own device, including full device info |
 | GET | `/api/v1/events` | user | Search events. Filters: `agent_id`, `level`, `category`, `since`, `until`, `q`. `sort=priority` puts Critical first |
 | GET | `/api/v1/stats` | user | Counts per level and category, and devices online |
 
 ## Admin commands
 
 ```
-python manage.py create-user NAME --role admin|viewer
-python manage.py create-token --label TEXT --uses N --days N     (0 = unlimited / never)
-python manage.py list-tokens        |  revoke-token ID
+python manage.py create-admin NAME --email ADDRESS     the only way to create an administrator
+python manage.py create-user NAME --email ADDRESS
+python manage.py reset-password NAME
+python manage.py list-users
 python manage.py list-agents        |  revoke-agent AGENT_ID
 python manage.py purge [--days 90]  delete events older than the retention period
 ```
@@ -101,4 +111,6 @@ python manage.py purge [--days 90]  delete events older than the retention perio
 ## Configuration
 
 Settings come from environment variables or a `.env` file. See `.env.example`.
-On AWS, set at least `ELS_DATABASE_URL` (PostgreSQL), `ELS_SECRET_KEY` and `ELS_BEHIND_PROXY=1`.
+On AWS, set at least `ELS_DATABASE_URL` (PostgreSQL), `ELS_SECRET_KEY`, `ELS_COOKIE_SECURE=1`,
+`ELS_PUBLIC_URL` and `ELS_BEHIND_PROXY=1`. Without `ELS_SECRET_KEY` a key is generated once and kept in
+`data/secret.key` (fine for development).

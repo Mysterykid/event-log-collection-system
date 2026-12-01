@@ -51,8 +51,8 @@ class CloudTab:
                                   command=self._register)
         self.reg_btn.grid(row=1, column=2, padx=4, pady=(6, 0))
         ttk.Label(self.conn, foreground="#475569",
-                  text="Get an enrollment token from the server administrator "
-                       "(python manage.py create-token).").grid(row=2, column=1, sticky="w",
+                  text="Get the enrollment token on the website: "
+                       "Devices > Add device (valid 48 hours, works once).").grid(row=2, column=1, sticky="w",
                                                                  padx=6, pady=(4, 0))
         self.conn.columnconfigure(1, weight=1)
 

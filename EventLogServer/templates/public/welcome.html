@@ -1,0 +1,55 @@
+{% extends "public/_layout.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}Welcome{% endblock %}
+{% block content %}
+<section class="hero">
+  <div class="hero-text">
+    <p class="eyebrow">Multi-Platform Event Log Collection System</p>
+    <h1>All your Windows and Linux logs in one place</h1>
+    <p class="lead">A small agent collects the Application, System, Security and Network logs of every
+      device and sends them to the cloud. This website puts the most important problems first,
+      helping you with <strong>monitoring and troubleshooting logs</strong> across all your devices.</p>
+    <div class="hero-actions">
+      {% if user %}
+        <a class="btn btn-primary btn-lg" href="{{ '/admin' if user.is_admin else '/overview' }}">Go to dashboard</a>
+      {% else %}
+        <a class="btn btn-primary btn-lg" href="/signup">Create a free account</a>
+        <a class="btn btn-outline btn-lg" href="/login">Log in</a>
+      {% endif %}
+    </div>
+  </div>
+  <div class="hero-card" aria-hidden="true">
+    <div class="mock-title">Latest events</div>
+    <div class="mock-row"><span class="pill pill-critical">Critical</span><span>Kernel-Power 41 &middot; Lab PC 3</span></div>
+    <div class="mock-row"><span class="pill pill-error">Error</span><span>Service Control Manager 7034</span></div>
+    <div class="mock-row"><span class="pill pill-error">Error</span><span>sshd: Failed password for root</span></div>
+    <div class="mock-row"><span class="pill pill-warning">Warning</span><span>Disk almost full on web-server</span></div>
+    <div class="mock-row"><span class="pill pill-info">Info</span><span>Windows Update installed an update</span></div>
+  </div>
+</section>
+
+<section class="features">
+  <div class="feature">{{ icon("monitor", 26) }}<h3>Windows &amp; Linux</h3>
+    <p>One agent for both systems, with its own window, tray icon and background mode.</p></div>
+  <div class="feature">{{ icon("alert", 26) }}<h3>Problems first</h3>
+    <p>Critical, Error and Warning events are always on top, with time, code and description.</p></div>
+  <div class="feature">{{ icon("bell", 26) }}<h3>Instant alerts</h3>
+    <p>Get notified on Telegram or e-mail when a device reports a critical problem.</p></div>
+  <div class="feature">{{ icon("help", 26) }}<h3>Cause &amp; solution</h3>
+    <p>Each log shows a possible cause and a possible solution to speed up troubleshooting.</p></div>
+  <div class="feature">{{ icon("shield", 26) }}<h3>Private &amp; secure</h3>
+    <p>You only see your own devices. Keys are hashed and passwords are never stored in plain text.</p></div>
+  <div class="feature">{{ icon("file", 26) }}<h3>Reports</h3>
+    <p>Summaries per period, priority and device. Print to PDF or export to CSV.</p></div>
+</section>
+
+<section class="steps">
+  <h2>How it works</h2>
+  <ol>
+    <li><strong>Sign up</strong> and log in to this website.</li>
+    <li><strong>Add a device</strong> &ndash; choose Windows or Linux and give it a name. You get an enrollment token.</li>
+    <li><strong>Run the agent</strong> on that device and paste the token in its Cloud tab.</li>
+    <li><strong>Monitor</strong> the logs, get alerts and troubleshoot from anywhere.</li>
+  </ol>
+</section>
+{% endblock %}

@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, flashes %}
+{% block body_class %}app{% endblock %}
+{% block body %}
+<aside class="sidebar" id="sidebar">
+  <a class="brand" href="{{ '/admin' if user.is_admin else '/overview' }}">
+    <img src="{{ url_for('static', path='img/logo.svg') }}" alt="" width="28" height="28"><span>EventLog</span>
+  </a>
+  <div class="role-badge {{ 'role-admin' if user.is_admin else 'role-user' }}">
+    {{ "Administrator" if user.is_admin else "User" }}
+  </div>
+  <nav class="side-nav">
+    {% for url, label, ic in nav %}
+      {% set active = path == url or (url not in ("/admin",) and path.startswith(url + "/")) %}
+      <a href="{{ url }}" class="{{ 'active' if active }}">{{ icon(ic) }}<span>{{ label }}</span></a>
+    {% endfor %}
+    <div class="side-sep"></div>
+    <a href="/account" class="{{ 'active' if path == '/account' }}">{{ icon("user") }}<span>My Account</span></a>
+  </nav>
+  <div class="side-foot">v{{ app_version }}</div>
+</aside>
+<div class="main">
+  <header class="topbar">
+    <button type="button" class="icon-btn menu-btn" data-toggle-sidebar aria-label="Menu">{{ icon("menu") }}</button>
+    <h1 class="page-title">{% block page_title %}{{ title }}{% endblock %}</h1>
+    <div class="top-actions">{% block top_actions %}{% endblock %}</div>
+    <div class="user-menu">
+      <span class="avatar" aria-hidden="true">{{ (user.full_name or user.username)[:1] | upper }}</span>
+      <span class="user-name">{{ user.full_name or user.username }}</span>
+      <form method="post" action="/logout">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <button class="icon-btn" type="submit" title="Log out" aria-label="Log out">{{ icon("logout") }}</button>
+      </form>
+    </div>
+  </header>
+  <main class="content">
+    {{ flashes(messages) }}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% endblock %}

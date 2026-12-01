@@ -1,5 +1,6 @@
 """Read API used by the web dashboard (and handy for testing via /docs).
-Requires a dashboard login (session cookie or HTTP Basic)."""
+Requires a user login (session cookie or HTTP Basic). Every query is limited
+to the devices of the logged-in user; administrators cannot read logs."""
 
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ from . import config
 from .db import get_db
 from .models import Agent, Event, User, utcnow
 from .schemas import AgentOut, EventOut, EventPage
-from .security import admin_user, current_user, to_utc_naive
+from .security import api_owner, to_utc_naive
 
 router = APIRouter(prefix="/api/v1", tags=["dashboard"])
 
@@ -27,12 +28,12 @@ def utc(dt: Optional[datetime]) -> Optional[datetime]:
 
 
 def is_online(agent: Agent) -> bool:
-    return bool(agent.last_seen and not agent.revoked and
+    return bool(agent.status == "active" and agent.last_seen and not agent.revoked and
                 utcnow() - agent.last_seen < timedelta(seconds=config.OFFLINE_AFTER_SECONDS))
 
 
 def agent_out(a: Agent) -> AgentOut:
-    return AgentOut(id=a.id, key_pointer=a.key_pointer, hostname=a.hostname, platform=a.platform, os_name=a.os_name,
+    return AgentOut(id=a.id, name=a.name, status=a.status, key_pointer=a.key_pointer, hostname=a.hostname, platform=a.platform, os_name=a.os_name,
                     ip_address=a.ip_address, mac_address=a.mac_address, public_ip=a.public_ip,
                     agent_version=a.agent_version, is_admin=a.is_admin, online=is_online(a),
                     revoked=a.revoked, created_at=utc(a.created_at), last_seen=utc(a.last_seen),
@@ -41,32 +42,29 @@ def agent_out(a: Agent) -> AgentOut:
 
 
 @router.get("/agents", response_model=List[AgentOut])
-def list_agents(db: Session = Depends(get_db), _: User = Depends(current_user)):
-    return [agent_out(a) for a in db.scalars(select(Agent).order_by(Agent.hostname))]
+def list_agents(db: Session = Depends(get_db), user: User = Depends(api_owner)):
+    return [agent_out(a) for a in db.scalars(select(Agent).where(Agent.owner_id == user.id)
+                                             .order_by(Agent.name))]
+
+
+def own_agent(db: Session, user: User, agent_id: str) -> Agent:
+    a = db.get(Agent, agent_id)
+    if a is None or a.owner_id != user.id:       # other users' devices look "not found"
+        raise HTTPException(404, "Device not found")
+    return a
 
 
 @router.get("/agents/{agent_id}")
-def get_agent(agent_id: str, db: Session = Depends(get_db), _: User = Depends(current_user)):
-    a = db.get(Agent, agent_id)
-    if a is None:
-        raise HTTPException(404, "Agent not found")
+def get_agent(agent_id: str, db: Session = Depends(get_db), user: User = Depends(api_owner)):
+    a = own_agent(db, user, agent_id)
     return {**agent_out(a).model_dump(), "device_info": a.device_info}
 
 
-@router.post("/agents/{agent_id}/revoke", response_model=AgentOut)
-def revoke_agent(agent_id: str, db: Session = Depends(get_db), _: User = Depends(admin_user)):
-    a = db.get(Agent, agent_id)
-    if a is None:
-        raise HTTPException(404, "Agent not found")
-    a.revoked = True
-    db.commit()
-    return agent_out(a)
-
-
-def filtered_events(agent_id: Optional[str], level: Optional[List[str]],
+def filtered_events(owner_id: int, agent_id: Optional[str], level: Optional[List[str]],
                     category: Optional[List[str]], since: Optional[datetime],
                     until: Optional[datetime], q: Optional[str]):
-    stmt = select(Event, Agent.hostname).join(Agent, Agent.id == Event.agent_id)
+    stmt = (select(Event, Agent.name).join(Agent, Agent.id == Event.agent_id)
+            .where(Agent.owner_id == owner_id))
     if agent_id:
         stmt = stmt.where(Event.agent_id == agent_id)
     if level:
@@ -80,7 +78,8 @@ def filtered_events(agent_id: Optional[str], level: Optional[List[str]],
     if q:
         like = f"%{q}%"
         stmt = stmt.where(or_(Event.description.ilike(like), Event.source.ilike(like),
-                              Event.code.ilike(like), Agent.hostname.ilike(like)))
+                              Event.code.ilike(like), Agent.name.ilike(like),
+                              Agent.hostname.ilike(like)))
     return stmt
 
 
@@ -92,9 +91,9 @@ def list_events(agent_id: Optional[str] = None,
                 q: Optional[str] = Query(default=None, max_length=200),
                 sort: str = Query(default="priority", pattern="^(priority|newest|oldest)$"),
                 limit: int = Query(default=100, ge=1, le=1000), offset: int = Query(default=0, ge=0),
-                db: Session = Depends(get_db), _: User = Depends(current_user)):
+                db: Session = Depends(get_db), user: User = Depends(api_owner)):
     """Events, Critical first then Error, Warning, Information (newest first in each)."""
-    stmt = filtered_events(agent_id, level, category, since, until, q)
+    stmt = filtered_events(user.id, agent_id, level, category, since, until, q)
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
     order = {"priority": (LEVEL_ORDER, Event.timestamp.desc()),
              "newest": (Event.timestamp.desc(),),
@@ -109,14 +108,15 @@ def list_events(agent_id: Optional[str] = None,
 
 @router.get("/stats")
 def stats(hours: int = Query(default=24, ge=1, le=24 * 365), db: Session = Depends(get_db),
-          _: User = Depends(current_user)):
-    """Counts for the dashboard overview."""
+          user: User = Depends(api_owner)):
+    """Counts for the dashboard overview (own devices only)."""
     since = utcnow() - timedelta(hours=hours)
-    by_level = dict(db.execute(select(Event.level, func.count()).where(Event.timestamp >= since)
-                               .group_by(Event.level)).all())
-    by_category = dict(db.execute(select(Event.category, func.count())
-                                  .where(Event.timestamp >= since).group_by(Event.category)).all())
-    agents = list(db.scalars(select(Agent)))
+    mine = (select(Event).join(Agent, Agent.id == Event.agent_id)
+            .where(Agent.owner_id == user.id, Event.timestamp >= since).subquery())
+    by_level = dict(db.execute(select(mine.c.level, func.count()).group_by(mine.c.level)).all())
+    by_category = dict(db.execute(select(mine.c.category, func.count())
+                                  .group_by(mine.c.category)).all())
+    agents = list(db.scalars(select(Agent).where(Agent.owner_id == user.id)))
     return {
         "hours": hours,
         "by_level": {lvl: by_level.get(lvl, 0) for lvl in ("Critical", "Error", "Warning", "Information")},
