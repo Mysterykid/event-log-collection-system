@@ -8,7 +8,11 @@
   <button type="button" class="pw-toggle" aria-label="Show">Show</button></span>
   {% if hint %}<span class="hint">{{ hint }}</span>{% endif %}
 </label>
-{% if masked[key] %}<label class="check"><input type="checkbox" name="{{ key }}_clear"> <span>Remove the saved value</span></label>{% endif %}
+{%- endmacro %}
+{# Reset deletes the saved secret (after a confirmation) #}
+{% macro reset(key, question) -%}
+{% if masked[key] %}<button class="btn btn-outline" type="submit" name="{{ key }}_clear" value="on"
+  formnovalidate data-confirm="{{ question }}">Reset</button>{% endif %}
 {%- endmacro %}
 {% macro test(what, label) -%}
 <form method="post" action="/admin/settings/test/{{ what }}" class="test-form">
@@ -36,9 +40,12 @@
       message are sent &mdash; never device names or IP addresses.</p>
     <form method="post" action="/admin/settings/ai" class="form">
       <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="part" value="key">
-      {{ secret("ai_api_key", "AI API key", "Paste a key from Claude, OpenAI, Google Gemini, Groq, DeepSeek, Mistral, xAI or OpenRouter. The service and model are found automatically.") }}
+      {{ secret("ai_api_key", "AI API key", "Paste a key from Claude, OpenAI, Google Gemini, Groq, DeepSeek, Mistral, xAI or OpenRouter. The service is found from the key.") }}
+      <label>AI model<input name="ai_model" value="{{ v.ai_model }}" maxlength="100" autocomplete="off" spellcheck="false" placeholder="e.g. deepseek-chat or gpt-5-mini">
+        <span class="hint">Leave empty to pick a suitable model automatically.</span></label>
       {% if ai_using %}<p class="small">Using: <b>{{ ai_using }}</b></p>{% endif %}
-      <div class="form-actions start"><button class="btn btn-primary" type="submit">Save key</button></div>
+      <div class="form-actions start"><button class="btn btn-primary" type="submit">Save</button>
+        {{ reset("ai_api_key", "Remove the saved AI API key and model? The AI will be turned off.") }}</div>
     </form>
     {{ test("ai", "Test AI") }}
   </section>
@@ -56,7 +63,8 @@
     <form method="post" action="/admin/settings/telegram" class="form">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
       {{ secret("telegram_bot_token", "Bot token", "") }}
-      <div class="form-actions start"><button class="btn btn-primary" type="submit">Save bot token</button></div>
+      <div class="form-actions start"><button class="btn btn-primary" type="submit">Save bot token</button>
+        {{ reset("telegram_bot_token", "Remove the saved bot token? Telegram alerts will stop.") }}</div>
     </form>
     <p class="muted small">Reading bot messages: <b>{{ telegram_mode }}</b>
       {% if telegram_mode == "polling" %}(fine on a local PC; on AWS use the webhook: <code>python manage.py telegram-webhook</code>){% endif %}.</p>
@@ -81,7 +89,8 @@
         <label>Sender address<input name="smtp_from" value="{{ v.smtp_from }}" placeholder="eventlog@example.com"></label>
       </div>
       {{ secret("smtp_password", "Password", "For Gmail use an App Password, not your normal password.") }}
-      <div class="form-actions start"><button class="btn btn-primary" type="submit">Save e-mail settings</button></div>
+      <div class="form-actions start"><button class="btn btn-primary" type="submit">Save e-mail settings</button>
+        {{ reset("smtp_password", "Remove the saved e-mail password?") }}</div>
     </form>
     {% if v.smtp_host %}{{ test("email", "Send test e-mail to me") }}{% endif %}
   </section>

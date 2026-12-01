@@ -107,9 +107,9 @@ document.addEventListener("DOMContentLoaded", () => {
   });
   if (countdowns.length) { tick(); setInterval(tick, 1000); }
 
-  // <form data-confirm="Are you sure?"> asks before submitting
+  // <form data-confirm="Are you sure?"> (or a submit button with data-confirm) asks before submitting
   document.addEventListener("submit", e => {
-    const msg = e.target.dataset.confirm;
+    const msg = e.submitter?.dataset.confirm || e.target.dataset.confirm;
     if (msg && !confirm(msg)) e.preventDefault();
   });
 

@@ -309,16 +309,27 @@ def _save_settings(section: str, request: Request, form: dict, db: Session):
                        else store.get(db, "ai_enabled") == "1")
             changes = {"ai_enabled": "1" if enabled else "0"}
             key = _secret(db, "ai_api_key", form)
-            if key == "":                                   # "remove the saved key" ticked
-                changes.update(ai_api_key="", ai_service="", ai_model="")
+            model = (form.get("ai_model") or "").strip()
+            if len(model) > 100 or not model.isprintable() or " " in model:
+                raise ValueError("That does not look like a model name.")
+            if key == "":                                   # Reset: forget key and model, AI off
+                enabled = False
+                changes.update(ai_api_key="", ai_service="", ai_model="", ai_enabled="0")
             elif key:
                 if len(key) > 400 or not key.isprintable() or " " in key:
                     raise ValueError("That does not look like an API key.")
                 try:                                        # asks the AI service (network)
-                    service, model = explain.detect_service(key)
+                    service, model = explain.detect_service(key, model)
                 except explain.AIError as exc:
                     raise ValueError(f"The key was not saved. {exc}")
                 changes.update(ai_api_key=key, ai_service=service, ai_model=model)
+            elif part == "key" and store.get(db, "ai_api_key") and model != store.get(db, "ai_model"):
+                service = store.get(db, "ai_service")     # same key, different model
+                try:
+                    ids = explain.list_models(service, store.get(db, "ai_api_key"))
+                    changes["ai_model"] = explain.choose_model(service, ids, model)
+                except explain.AIError as exc:
+                    raise ValueError(f"The model was not changed. {exc}")
             saved = changes.get("ai_api_key", store.get(db, "ai_api_key"))
             if enabled and not saved:
                 raise ValueError("Enter an AI API key to turn the AI on.")
@@ -370,10 +381,13 @@ def _save_settings(section: str, request: Request, form: dict, db: Session):
             flash(request, f"Telegram bot @{name} saved.", "success")
         except telegram.TelegramError as exc:
             flash(request, f"Token saved, but Telegram did not accept it: {exc}", "warning")
+    elif any(form.get(f"{k}_clear") == "on" for k in SECRET_FIELDS):
+        flash(request, "Reset done: the AI key and model were removed and the AI is off."
+              if section == "ai" else "Reset done: the saved value was removed.", "success")
     elif section == "ai" and form.get("part") == "switch":
         flash(request, f"AI turned {'on' if changes['ai_enabled'] == '1' else 'off'}.", "success")
-    elif section == "ai" and changes.get("ai_api_key"):
-        flash(request, f"Key accepted: {explain.describe(db)}. AI is "
+    elif section == "ai" and (changes.get("ai_api_key") or changes.get("ai_model")):
+        flash(request, f"Saved: {explain.describe(db)}. AI is "
                        f"{'on' if changes['ai_enabled'] == '1' else 'off'}.", "success")
     else:
         flash(request, "Settings saved.", "success")

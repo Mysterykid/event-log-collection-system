@@ -13,7 +13,9 @@ import hashlib
 import json
 import logging
 import re
+import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Dict, List, Optional, Tuple
 
@@ -80,14 +82,16 @@ def _clean(data: dict) -> Dict:
 # The admin only pastes an API key. The start of the key tells which service it
 # probably belongs to; the server then asks that service for its model list
 # (this also proves the key works) and picks a small, cheap chat model.
-# Every service except Claude speaks the OpenAI "chat completions" format.
+# Claude and Gemini use their own APIs (Gemini's native API accepts both the
+# older AIza... keys and the newer AQ... keys); every other service speaks the
+# OpenAI "chat completions" format.
 SERVICES: Dict[str, Dict] = {
     "claude":     {"name": "Claude (Anthropic)", "url": None,
                    "prefer": ["claude-haiku-5-5", "haiku"]},
     "openai":     {"name": "OpenAI", "url": "https://api.openai.com/v1",
                    "prefer": ["gpt-5-mini", "gpt-4.1-mini", "gpt-4o-mini", "mini"]},
-    "gemini":     {"name": "Google Gemini", "url": "https://generativelanguage.googleapis.com/v1beta/openai",
-                   "prefer": ["gemini-2.5-flash", "flash"]},
+    "gemini":     {"name": "Google Gemini", "url": "https://generativelanguage.googleapis.com/v1beta",
+                   "prefer": ["flash"]},
     "groq":       {"name": "Groq", "url": "https://api.groq.com/openai/v1",
                    "prefer": ["llama-3.3-70b-versatile", "llama"]},
     "openrouter": {"name": "OpenRouter", "url": "https://openrouter.ai/api/v1",
@@ -100,7 +104,7 @@ SERVICES: Dict[str, Dict] = {
 
 # key prefix -> services to try, most likely first (checked in this order)
 KEY_PREFIXES = [("sk-ant-", ["claude"]), ("sk-or-", ["openrouter"]), ("gsk_", ["groq"]),
-                ("xai-", ["xai"]), ("AIza", ["gemini"]), ("sk-", ["openai", "deepseek"])]
+                ("xai-", ["xai"]), ("AIza", ["gemini"]), ("AQ.", ["gemini"]), ("sk-", ["openai", "deepseek"])]
 NO_PREFIX = ["mistral", "openai", "deepseek"]
 
 # models that cannot answer a chat message
@@ -115,6 +119,10 @@ class KeyRejected(AIError):
     """The service answered, but said the key is not valid for it."""
 
 
+class ModelGone(AIError):
+    """The service no longer offers the saved model (e.g. retired for new users)."""
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):     # never send the key to another address
         return None
@@ -123,24 +131,50 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _opener = urllib.request.build_opener(_NoRedirect)
 
 
-def _http(url: str, key: str, body: Optional[dict] = None, timeout: int = AI_TIMEOUT) -> dict:
+def _http(url: str, key: str, body: Optional[dict] = None, timeout: int = AI_TIMEOUT,
+          google: bool = False) -> dict:
+    # Google takes the key in its own header; everyone else uses "Bearer"
+    auth = {"x-goog-api-key": key} if google else {"Authorization": f"Bearer {key}"}
     req = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None,
                                  method="POST" if body is not None else "GET",
-                                 headers={"Authorization": f"Bearer {key}", "Accept": "application/json",
+                                 headers={**auth, "Accept": "application/json",
                                           "Content-Type": "application/json",
                                           "User-Agent": "EventLogServer"})
+    for attempt in (1, 2):
+        try:
+            with _opener.open(req, timeout=timeout) as resp:
+                return json.loads(resp.read())
+        except urllib.error.HTTPError as exc:
+            raw = exc.read()[:2000].decode(errors="replace")
+            # Google answers a bad key with HTTP 400 API_KEY_INVALID instead of 401
+            if exc.code in (401, 403) or (exc.code == 400 and "API_KEY_INVALID" in raw):
+                raise KeyRejected(f"key not accepted (HTTP {exc.code})")
+            detail = _error_text(raw)
+            if exc.code == 404:
+                raise ModelGone(f"HTTP 404: {detail}")
+            if exc.code in (429, 500, 502, 503, 529) and attempt == 1:
+                time.sleep(3)                       # busy: wait a moment and try once more
+                continue
+            if exc.code in (429, 503, 529):
+                raise AIError(f"the service is busy or the usage limit was reached (HTTP {exc.code}): {detail}")
+            raise AIError(f"HTTP {exc.code}: {detail}")
+        except (urllib.error.URLError, TimeoutError) as exc:
+            raise AIError(f"cannot reach the service: {getattr(exc, 'reason', exc)}")
+        except ValueError:
+            raise AIError("the service sent an answer that is not JSON")
+    raise AIError("no answer from the service")
+
+
+def _error_text(raw: str) -> str:
+    """The 'message' of a JSON error answer, else the start of the raw text."""
     try:
-        with _opener.open(req, timeout=timeout) as resp:
-            return json.loads(resp.read())
-    except urllib.error.HTTPError as exc:
-        detail = exc.read()[:200].decode(errors="replace")
-        if exc.code in (401, 403):
-            raise KeyRejected(f"key not accepted (HTTP {exc.code})")
-        raise AIError(f"HTTP {exc.code}: {detail}")
-    except (urllib.error.URLError, TimeoutError) as exc:
-        raise AIError(f"cannot reach the service: {getattr(exc, 'reason', exc)}")
-    except ValueError:
-        raise AIError("the service sent an answer that is not JSON")
+        err = json.loads(raw).get("error")
+        msg = err.get("message") if isinstance(err, dict) else err
+        if msg:
+            return str(msg)[:300]
+    except (ValueError, AttributeError):
+        pass
+    return raw[:200]
 
 
 def _anthropic():
@@ -164,13 +198,24 @@ def list_models(service: str, key: str) -> List[str]:
             raise AIError("cannot reach the Claude API (network)")
         except anthropic.APIStatusError as exc:
             raise AIError(f"Claude API error {exc.status_code}")
+    if service == "gemini":
+        data = _http(SERVICES[service]["url"] + "/models?pageSize=1000", key, timeout=30, google=True)
+        return [str(m["name"]).removeprefix("models/") for m in data.get("models", [])
+                if m.get("name") and "generateContent" in m.get("supportedGenerationMethods", [])]
     data = _http(SERVICES[service]["url"] + "/models", key, timeout=30)
     return [str(m.get("id", "")).removeprefix("models/") for m in data.get("data", []) if m.get("id")]
 
 
+def _newness(model_id: str) -> tuple:
+    """Sort key: full models before lite/nano ones, then by version numbers
+    (gemini-3.8-flash is newer than gemini-2.5-flash)."""
+    small = bool(re.search(r"lite|nano", model_id))
+    return (not small, tuple(float(n) for n in re.findall(r"\d+(?:\.\d+)?", model_id)), model_id)
+
+
 def pick_model(service: str, ids: List[str]) -> str:
     """The first preferred model the key can use. A preference is an exact id or
-    a word in the id; for words the newest-looking stable id wins."""
+    a word in the id; for words the newest stable id wins."""
     chat = [i for i in ids if not NOT_CHAT.search(i)] or ids
     for want in SERVICES[service]["prefer"]:
         if want in chat:
@@ -178,23 +223,38 @@ def pick_model(service: str, ids: List[str]) -> str:
         hits = [i for i in chat if want in i.lower()]
         stable = [i for i in hits if not re.search(r"preview|exp|beta|:free", i)] or hits
         if stable:
-            return sorted(stable, reverse=True)[0]
+            return max(stable, key=_newness)
     if not chat:
         raise AIError("this key cannot use any chat model")
     return sorted(chat)[0]
 
 
-def detect_service(key: str) -> Tuple[str, str]:
-    """(service, model) for an API key, or AIError if no supported service accepts it."""
+def choose_model(service: str, ids: List[str], model: str = "") -> str:
+    """The admin's model if this key can use it, otherwise AIError; empty = automatic."""
+    model = model.strip().removeprefix("models/")
+    if not model:
+        return pick_model(service, ids)
+    if model in ids:
+        return model
+    chat = sorted((i for i in ids if not NOT_CHAT.search(i)), key=_newness, reverse=True)
+    raise AIError(f"{SERVICES[service]['name']} has no model called '{model}' for this key. "
+                  f"Some it offers: {', '.join(chat[:8]) or 'none'}")
+
+
+def detect_service(key: str, model: str = "") -> Tuple[str, str]:
+    """(service, model) for an API key, or AIError if no supported service accepts it.
+    `model` is the admin's choice; empty means pick a suitable one automatically."""
     candidates = next((svcs for prefix, svcs in KEY_PREFIXES if key.startswith(prefix)), NO_PREFIX)
     problems = []
     for service in candidates:
         try:
-            return service, pick_model(service, list_models(service, key))
+            ids = list_models(service, key)
         except KeyRejected:
             continue
         except AIError as exc:
             problems.append(f"{SERVICES[service]['name']}: {exc}")
+            continue
+        return service, choose_model(service, ids, model)
     if problems:
         raise AIError("Could not check the key - " + "; ".join(problems))
     raise AIError("None of the supported AI services accepted this key. Check that it was copied completely.")
@@ -223,18 +283,45 @@ def ask_compatible(db: Session, text: str) -> Dict:
         reply = _http(url, key, body)
     except KeyRejected:
         raise AIError(f"{svc['name']} no longer accepts the saved API key")
+    except ModelGone:
+        raise
     except AIError as exc:
         if "HTTP 400" not in str(exc):
             raise AIError(f"{svc['name']}: {exc}")
         body.pop("response_format")              # some models do not support JSON mode
         try:
             reply = _http(url, key, body)
+        except ModelGone:
+            raise
         except AIError as exc2:
             raise AIError(f"{svc['name']}: {exc2}")
     try:
         return _parse_json(reply["choices"][0]["message"]["content"] or "")
     except (KeyError, IndexError, TypeError):
         raise AIError(f"Unexpected answer from {svc['name']}")
+
+
+def ask_gemini(db: Session, text: str) -> Dict:
+    """Google Gemini through its own generateContent API."""
+    model = urllib.parse.quote(store.get(db, "ai_model"), safe="")
+    url = f"{SERVICES['gemini']['url']}/models/{model}:generateContent"
+    body = {"systemInstruction": {"parts": [{"text": SYSTEM_PROMPT + JSON_HINT}]},
+            "contents": [{"role": "user", "parts": [{"text": text}]}],
+            "generationConfig": {"temperature": 0.2, "responseMimeType": "application/json"}}
+    try:
+        reply = _http(url, store.get(db, "ai_api_key"), body, google=True)
+    except KeyRejected:
+        raise AIError("Google Gemini no longer accepts the saved API key")
+    except ModelGone:
+        raise
+    except AIError as exc:
+        raise AIError(f"Google Gemini: {exc}")
+    try:
+        parts = reply["candidates"][0]["content"]["parts"]
+    except (KeyError, IndexError, TypeError):
+        reason = (reply.get("promptFeedback") or {}).get("blockReason") if isinstance(reply, dict) else None
+        raise AIError(f"Google Gemini gave no answer{' (' + reason + ')' if reason else ''}")
+    return _parse_json("".join(p.get("text", "") for p in parts if not p.get("thought")))
 
 
 def ask_claude(db: Session, text: str) -> Dict:
@@ -252,6 +339,8 @@ def ask_claude(db: Session, text: str) -> Dict:
         raise AIError("Claude rejected the API key")
     except anthropic.RateLimitError:
         raise AIError("Claude rate limit reached - try again later")
+    except anthropic.NotFoundError as exc:
+        raise ModelGone(f"Claude: {exc.message}")
     except anthropic.APIStatusError as exc:
         raise AIError(f"Claude API error {exc.status_code}: {exc.message}")
     except anthropic.APIConnectionError:
@@ -271,7 +360,20 @@ def ai_ready(db: Session) -> bool:
 
 
 def ask(db: Session, text: str) -> Dict:
-    return (ask_claude if store.get(db, "ai_service") == "claude" else ask_compatible)(db, text)
+    try:
+        return _ask_once(db, text)
+    except ModelGone as exc:
+        raise AIError(f"{describe(db)}: this model is not available ({exc}). "
+                      "Enter another AI model in Settings.")
+
+
+def _ask_once(db: Session, text: str) -> Dict:
+    service = store.get(db, "ai_service")
+    if service == "claude":
+        return ask_claude(db, text)
+    if service == "gemini":
+        return ask_gemini(db, text)
+    return ask_compatible(db, text)
 
 
 def describe(db: Session) -> str:
