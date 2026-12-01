@@ -1,4 +1,4 @@
-"""Multi-Platform Event Log Collection Agent - entry point.
+"""IT-BB Agent (Multi-Platform Event Log Collection Agent) - entry point.
 
     python main.py                 open the GUI
     python main.py --cli           print events in the terminal (no GUI)
@@ -39,7 +39,7 @@ def run_cli(args) -> int:
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(description="Multi-Platform Event Log Collection Agent")
+    p = argparse.ArgumentParser(description="IT-BB Agent - Multi-Platform Event Log Collection Agent")
     p.add_argument("--cli", action="store_true", help="run without the GUI")
     p.add_argument("--hours", type=float, default=24, help="look back N hours (0 = all)")
     p.add_argument("--max", type=int, default=500, help="max events per log source")

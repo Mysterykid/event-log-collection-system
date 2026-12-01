@@ -52,6 +52,19 @@ def make_icon_image(status: str = "idle", size: int = 64):
     return img
 
 
+def _install_help() -> str:
+    """How to get the tray packages, for the way this agent was started."""
+    import sys
+    if getattr(sys, "frozen", False):            # a PyInstaller build (.exe / binary)
+        return ("This build of the agent was made without the tray packages. Rebuild it with "
+                "pystray and Pillow installed, or download the agent again from the website.")
+    if sys.platform.startswith("linux"):
+        return ("Install them with:\n  sudo apt install python3-pystray python3-pil   (Debian, Ubuntu, Kali)\n"
+                "or:\n  python3 -m pip install --user pystray pillow")
+    exe = sys.executable.replace("pythonw.exe", "python.exe")
+    return f'Install them with:\n"{exe}" -m pip install pystray pillow'
+
+
 class TrayIcon:
     """Thin wrapper around pystray. All callbacks are passed to `dispatch`,
     which must hand them to the Tk main thread (Tk is not thread-safe)."""
@@ -62,17 +75,13 @@ class TrayIcon:
         self.error = ""
         self.icon = None
         self._status = "idle"
-        import sys
-        install_cmd = f'"{sys.executable.replace("pythonw.exe", "python.exe")}" -m pip install pystray pillow'
         try:
             import pystray
         except Exception as exc:                 # not installed / no tray backend
-            self.error = (f"Tray icon unavailable ({exc}). The Python running the agent is missing "
-                          f"the tray packages. Install them with:\n{install_cmd}")
+            self.error = f"Tray icon unavailable ({exc}). {_install_help()}"
             return
         if not HAS_PIL:
-            self.error = ("Tray icon unavailable: Pillow is not installed. Install it with:\n"
-                          + install_cmd)
+            self.error = f"Tray icon unavailable: Pillow is not installed. {_install_help()}"
             return
 
         def act(name):
@@ -82,7 +91,7 @@ class TrayIcon:
             return lambda item: checks[name]()
 
         menu = pystray.Menu(
-            pystray.MenuItem("Open Event Log Agent", act("show"), default=True),
+            pystray.MenuItem("Open IT-BB Agent", act("show"), default=True),
             pystray.MenuItem("Collect logs now", act("collect")),
             pystray.MenuItem("Device information", act("device")),
             pystray.Menu.SEPARATOR,

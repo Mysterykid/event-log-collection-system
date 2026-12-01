@@ -1,4 +1,6 @@
-# Multi-Platform Event Log Collection Agent
+# IT-BB Agent - Multi-Platform Event Log Collection Agent
+
+Part of **IT-BB (IT BlackBox)**, the Multi-Platform Event Log Collection System.
 
 A desktop agent for **Windows and Linux** that reads the operating system's
 event logs and shows them in its own GUI. Critical, Error and Warning events are
@@ -139,9 +141,11 @@ To support another OS (for example macOS), write a new class based on
 `BaseCollector` that returns `LogEntry` objects. The GUI works with it unchanged.
 
 ## Building a standalone executable (optional)
+The server's `build_agent.py` builds the downloads users get on the website
+(`IT-BB-Agent.exe` and `itbb-agent-linux.tar.gz`). By hand:
 ```bash
 pip install pyinstaller
-pyinstaller --onefile --windowed --uac-admin --name EventLogAgent main.py
+pyinstaller --onefile --windowed --uac-admin --name IT-BB-Agent --hidden-import pystray._win32 main.py
 ```
 `--uac-admin` makes the Windows `.exe` always ask for Administrator rights when it starts.
 Build on each OS separately: build on Windows to get the `.exe` and on Linux to get the Linux binary.

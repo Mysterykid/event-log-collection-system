@@ -86,7 +86,7 @@ class EventLogApp:
         # plain copies of settings, safe to read from the tray thread
         self.flags = {"paused": False, "alerts": True, "autostart": False}
 
-        root.title(f"Event Log Collection Agent v{__version__} - {self.collector.platform_name}")
+        root.title(f"IT-BB Agent v{__version__} - {self.collector.platform_name}")
         root.geometry("1400x860")
         root.minsize(1000, 620)
         self._set_window_icon()
@@ -116,7 +116,7 @@ class EventLogApp:
 
         # ---- background / tray
         self.tray = TrayIcon(
-            "Event Log Collection Agent", self.dispatch,
+            "IT-BB Agent", self.dispatch,
             actions={"show": self.show_window, "collect": self.refresh,
                      "device": self.show_device_tab, "pause": self.toggle_pause,
                      "alerts": self.toggle_alerts, "autostart": self.toggle_autostart,
@@ -241,7 +241,7 @@ class EventLogApp:
         hdr.pack(fill="x")
         left = ttk.Frame(hdr, style="Header.TFrame")
         left.pack(side="left", fill="x", expand=True)
-        ttk.Label(left, text="Multi-Platform Event Log Collection Agent",
+        ttk.Label(left, text="IT-BB Agent · Multi-Platform Event Log Collection Agent",
                   style="Header.TLabel", font=self.title_font).pack(anchor="w")
         rights = "Administrator" if IS_WINDOWS else "root"
         priv = f"✔ Running as {rights}" if self.admin else f"⚠ Not running as {rights}"
@@ -622,7 +622,7 @@ class EventLogApp:
             status = "warning"
         else:
             status = "ok"
-        tip = (f"Event Log Agent{' (paused)' if self.flags['paused'] else ''}\n"
+        tip = (f"IT-BB Agent{' (paused)' if self.flags['paused'] else ''}\n"
                f"{counts[CRITICAL]} critical, {counts[ERROR]} errors, {counts[WARNING]} warnings\n"
                f"{self.cloud.state_text()}")
         self.tray.set_status(status, tip)
@@ -653,7 +653,7 @@ class EventLogApp:
         if not self.hidden_hint_shown:
             self.hidden_hint_shown = True
             self.tray.notify("Still running in the background",
-                             "The Event Log Agent keeps monitoring. Use the tray icon to "
+                             "The IT-BB Agent keeps monitoring. Use the tray icon to "
                              "open it or exit.")
 
     def toggle_pause(self) -> None:

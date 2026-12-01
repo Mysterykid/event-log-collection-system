@@ -404,8 +404,8 @@ def test_setting(what: str, request: Request, user: User = Depends(page_admin),
             store.set_(db, "telegram_bot_username", "")
             flash(request, f"Telegram bot @{telegram.bot_username(db)} works.", "success")
         elif what == "email":
-            notify.send_email(db, user.email, "[EventLog] Test e-mail",
-                              "E-mail sending from EventLog works.\n")
+            notify.send_email(db, user.email, "[IT-BB] Test e-mail",
+                              "E-mail sending from IT-BB works.\n")
             flash(request, f"Test e-mail sent to {user.email}.", "success")
         else:
             raise HTTPException(404, "Unknown test")

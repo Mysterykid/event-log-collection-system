@@ -1,4 +1,4 @@
-"""Multi-Platform Event Log Collection Agent."""
+"""IT-BB Agent - Multi-Platform Event Log Collection Agent."""
 
 import os
 import platform

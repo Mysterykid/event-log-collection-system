@@ -238,7 +238,7 @@ def set_autostart(enable: bool) -> str:
             return ""
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "w", encoding="utf-8") as fh:
-            fh.write("[Desktop Entry]\nType=Application\nName=Event Log Collection Agent\n"
+            fh.write("[Desktop Entry]\nType=Application\nName=IT-BB Agent\n"
                      f"Exec={' '.join(_shell_quote(c) for c in cmd)}\n"
                      "X-GNOME-Autostart-enabled=true\nTerminal=false\n")
         _chown_to_real_user(path)

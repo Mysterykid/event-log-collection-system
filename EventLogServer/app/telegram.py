@@ -120,23 +120,23 @@ def handle_update(db: Session, update: dict) -> None:
         if (user is None or not user.is_active or not user.telegram_link_expires
                 or user.telegram_link_expires < utcnow()):
             _reply(db, chat_id, "This link is invalid or has expired.\nOpen <b>My Account</b> on the "
-                                "EventLog website and click <b>Connect Telegram</b> again.")
+                                "IT-BB website and click <b>Connect Telegram</b> again.")
             return
         user.telegram_chat_id = str(chat_id)
         user.telegram_link_code, user.telegram_link_expires = "", None
         user.notify_telegram = True
         db.commit()
-        _reply(db, chat_id, f"✅ Connected to EventLog as <b>{html.escape(user.username)}</b>.\n"
+        _reply(db, chat_id, f"✅ Connected to IT-BB as <b>{html.escape(user.username)}</b>.\n"
                             "You will get your alerts here. Send /stop to disconnect.")
     elif command == "/stop":
         users = list(db.scalars(select(User).where(User.telegram_chat_id == str(chat_id))))
         for u in users:
             u.telegram_chat_id = ""
         db.commit()
-        _reply(db, chat_id, "Disconnected. You will not get EventLog alerts here any more."
-               if users else "This chat is not connected to EventLog.")
+        _reply(db, chat_id, "Disconnected. You will not get IT-BB alerts here any more."
+               if users else "This chat is not connected to IT-BB.")
     else:
-        _reply(db, chat_id, "Hi! I send alerts from the <b>EventLog</b> system.\n"
+        _reply(db, chat_id, "Hi! I send alerts from the <b>IT-BB</b> (IT BlackBox) system.\n"
                             "To connect, open <b>My Account</b> on the website and click "
                             "<b>Connect Telegram</b>.")
 

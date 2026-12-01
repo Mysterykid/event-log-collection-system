@@ -10,6 +10,11 @@ import os
 import secrets
 from pathlib import Path
 
+# Branding (shown on the website, in e-mails, Telegram messages and reports)
+BRAND = "IT-BB"
+BRAND_LONG = "IT BlackBox"
+PRODUCT = "Multi-Platform Event Log Collection System"
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
@@ -49,6 +54,8 @@ SECRET_KEY_FROM_FILE = "ELS_SECRET_KEY" not in os.environ
 COOKIE_SECURE = os.environ.get("ELS_COOKIE_SECURE", "0") == "1"
 # Public address of the website, used in links inside Telegram/e-mail alerts
 PUBLIC_URL = os.environ.get("ELS_PUBLIC_URL", "http://127.0.0.1:8000").rstrip("/")
+# agent downloads offered on the Add device page (built by build_agent.py)
+DOWNLOADS_DIR = os.environ.get("ELS_DOWNLOADS_DIR", str(BASE_DIR / "downloads"))
 
 TOKEN_VALID_HOURS = 48          # unused enrollment tokens are deleted after this
 PENDING_DEVICE_DAYS = 7         # devices that never connected are removed after this

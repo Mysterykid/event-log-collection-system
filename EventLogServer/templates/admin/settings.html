@@ -86,7 +86,7 @@
         <option value="{{ val }}" {{ 'selected' if v.smtp_tls == val }}>{{ lab }}</option>{% endfor %}</select></label>
       <div class="grid grid-2 tight">
         <label>Username<input name="smtp_user" value="{{ v.smtp_user }}" autocomplete="off"></label>
-        <label>Sender address<input name="smtp_from" value="{{ v.smtp_from }}" placeholder="eventlog@example.com"></label>
+        <label>Sender address<input name="smtp_from" value="{{ v.smtp_from }}" placeholder="itbb@example.com"></label>
       </div>
       {{ secret("smtp_password", "Password", "For Gmail use an App Password, not your normal password.") }}
       <div class="form-actions start"><button class="btn btn-primary" type="submit">Save e-mail settings</button>

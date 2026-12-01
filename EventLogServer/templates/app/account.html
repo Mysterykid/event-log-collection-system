@@ -87,7 +87,7 @@
       <form method="post" action="/account/telegram/connect"><input type="hidden" name="csrf_token" value="{{ csrf }}">
         <button class="btn btn-sm btn-ghost" type="submit">Make a new link</button></form>
     {% else %}
-      <p>Get alerts instantly on your phone. You will open the EventLog bot in Telegram and press <b>Start</b> &mdash;
+      <p>Get alerts instantly on your phone. You will open the {{ brand }} bot in Telegram and press <b>Start</b> &mdash;
         no phone number or password is shared.</p>
       <form method="post" action="/account/telegram/connect"><input type="hidden" name="csrf_token" value="{{ csrf }}">
         <button class="btn btn-primary" type="submit">Connect Telegram</button></form>

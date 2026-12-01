@@ -39,25 +39,38 @@
     to re-install the agent; the device keeps its ID and logs, and gets a new key.</p>
   {% endif %}
   <h3 class="mt">Connect the {{ a.platform }} device</h3>
+  {% set dl = downloads.get("windows" if win else "linux") %}
+  {% if win %}
   <ol class="setup-steps">
-    {% if win %}
-    <li>Copy the <b>EventLogAgent</b> folder to the PC and double-click <code>run_windows.bat</code>
-      (it asks for administrator rights).</li>
-    {% else %}
-    <li>Copy the <b>EventLogAgent</b> folder to the device and run <code>./run_linux.sh</code>
-      (it asks for root rights).</li>
-    {% endif %}
+    <li>{% if dl %}<a class="btn btn-primary" href="{{ dl.url }}" download>{{ icon("download") }} Download IT-BB Agent for Windows</a>
+      <span class="muted small">{{ dl.file }}{% if dl.version %} &middot; v{{ dl.version }}{% endif %} &middot; {{ dl.size_text }}</span>
+      {% else %}<span class="muted">The Windows agent is not available on this server yet. Please ask the administrator.</span>{% endif %}</li>
+    <li>Run <b>IT-BB-Agent.exe</b> on the PC and allow the administrator prompt. Windows may say
+      <i>&ldquo;Windows protected your PC&rdquo;</i> because the program is not signed: click <b>More info</b> &rarr; <b>Run anyway</b>.</li>
     <li>Open the <b>Cloud</b> tab. Server URL:
       <span class="copy-inline"><code id="srv-url">{{ server_url }}</code>
       <button type="button" class="btn btn-sm btn-ghost" data-copy data-copy-from="#srv-url">Copy</button></span></li>
     <li>Paste the enrollment token and click <b>Register this device</b>. This page turns <b>Online</b> within a minute.</li>
   </ol>
+  {% else %}
+  <p>Run this one command on the device. It downloads the agent, registers the device with your token and keeps
+    the agent running in the background, also after a restart (needs <code>python3</code> and <code>curl</code>):</p>
+  <pre class="code" id="install-cmd">curl -fsSL {{ server_url }}/install.sh | sudo sh -s -- {{ token }}</pre>
+  <button type="button" class="btn btn-sm btn-primary" data-copy data-copy-from="#install-cmd">Copy command</button>
   <details class="cli">
-    <summary>Or use the command line</summary>
-    <pre class="code" id="cli-cmd">{% if win %}python main.py --register {{ server_url }} {{ token }}{% else %}sudo python3 main.py --register {{ server_url }} {{ token }}{% endif %}</pre>
-    <button type="button" class="btn btn-sm btn-outline" data-copy data-copy-from="#cli-cmd">Copy command</button>
-    <span class="muted small">Then start the agent normally, or with <code>--headless</code> on servers without a screen.</span>
+    <summary>Or use the agent with a desktop window</summary>
+    <ol class="setup-steps">
+      <li>{% if dl %}<a class="btn btn-sm btn-outline" href="{{ dl.url }}" download>{{ icon("download") }} Download for Linux</a>
+        <span class="muted small">{{ dl.file }}{% if dl.version %} &middot; v{{ dl.version }}{% endif %} &middot; {{ dl.size_text }}</span>
+        {% else %}<span class="muted">The Linux agent is not available on this server yet.</span>{% endif %}</li>
+      <li>Unpack it and start it: <code>tar -xzf itbb-agent-linux.tar.gz &amp;&amp; ./itbb-agent/run_linux.sh</code> (it asks for root rights).</li>
+      <li>Open the <b>Cloud</b> tab. Server URL:
+        <span class="copy-inline"><code id="srv-url">{{ server_url }}</code>
+        <button type="button" class="btn btn-sm btn-ghost" data-copy data-copy-from="#srv-url">Copy</button></span></li>
+      <li>Paste the enrollment token and click <b>Register this device</b>.</li>
+    </ol>
   </details>
+  {% endif %}
   <form method="post" action="/devices/{{ a.id }}/token/cancel" class="inline-form" data-confirm="Cancel this enrollment token? It will stop working.">
     <input type="hidden" name="csrf_token" value="{{ csrf }}">
     <button class="btn btn-sm btn-ghost" type="submit">Cancel token</button>

@@ -55,7 +55,7 @@ def send_email(db: Session, to: str, subject: str, text: str, html_body: Optiona
     msg["To"] = to
     msg["Subject"] = _one_line(subject, 200)          # no line breaks -> no header injection
     msg["Date"] = formatdate()
-    msg["Message-ID"] = make_msgid(domain="eventlog")
+    msg["Message-ID"] = make_msgid(domain="itbb")
     msg.set_content(text)
     if html_body:
         msg.add_alternative(html_body, subtype="html")
@@ -88,15 +88,15 @@ def _alert_texts(a: Alert, agent: Agent) -> dict:
                 f"No contact from the agent since {a.first_seen.strftime('%Y-%m-%d %H:%M UTC')}.")
         icon = "🟢" if back else "⚪"
         return {
-            "subject": f"[EventLog] {head}",
+            "subject": f"[IT-BB] {head}",
             "text": f"{head}\n\n{line}\nDevice ID: {agent.id}\n\nOpen: {url}\n",
             "telegram": f"{icon} <b>{html.escape(head)}</b>\n{html.escape(line)}\n"
-                        f'<a href="{html.escape(url)}">Open in EventLog</a>',
+                        f'<a href="{html.escape(url)}">Open in IT-BB</a>',
         }
     repeat = f"Repeated {a.count} times since {a.first_seen.strftime('%Y-%m-%d %H:%M UTC')}." if a.count > 1 else ""
     title = _one_line(a.title, 300)
     return {
-        "subject": f"[EventLog] {a.level} on {agent.name}: {_one_line(a.title, 90)}",
+        "subject": f"[IT-BB] {a.level} on {agent.name}: {_one_line(a.title, 90)}",
         "text": (f"{a.level} alert on {agent.name} ({agent.hostname or agent.id})\n\n{title}\n"
                  f"Time: {when}\n" + (f"{repeat}\n" if repeat else "") + f"\nOpen the alert: {url}\n"),
         "telegram": (f"{LEVEL_ICON.get(a.level, '')} <b>{a.level}</b> on <b>{html.escape(agent.name)}</b>\n"
@@ -174,10 +174,10 @@ def send_alerts(alert_ids: Iterable[int]) -> None:
 
 def send_test(db: Session, user: User, channel: str) -> None:
     """'Send test message' button on My Account. Raises NotifyError on failure."""
-    texts = {"subject": "[EventLog] Test message",
-             "text": f"Hello {user.full_name or user.username},\n\nThis is a test message from EventLog. "
+    texts = {"subject": "[IT-BB] Test message",
+             "text": f"Hello {user.full_name or user.username},\n\nThis is a test message from IT-BB. "
                      "Alerts will arrive like this.\n",
-             "telegram": "✅ <b>Test message</b> from EventLog. Alerts will arrive like this."}
+             "telegram": "✅ <b>Test message</b> from IT-BB. Alerts will arrive like this."}
     if channel == "telegram" and not user.telegram_chat_id:
         raise NotifyError("Connect Telegram first")
     if channel not in ("telegram", "email"):
@@ -211,7 +211,7 @@ def send_system(alert_ids: Iterable[int]) -> None:
             a = db.get(SystemAlert, alert_id)
             if a is None:
                 continue
-            texts = {"subject": f"[EventLog] System {a.level}: {a.kind}",
+            texts = {"subject": f"[IT-BB] System {a.level}: {a.kind}",
                      "text": f"System alert ({a.level})\n\n{a.message}\n\n"
                              f"Open: {config.PUBLIC_URL}/admin\n",
                      "telegram": f"{LEVEL_ICON.get(a.level, '')} <b>System {a.level}</b>\n"

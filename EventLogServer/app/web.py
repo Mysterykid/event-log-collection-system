@@ -60,6 +60,7 @@ def _asset_version() -> str:
 
 
 templates.env.globals["app_version"] = __version__
+templates.env.globals.update(brand=config.BRAND, brand_long=config.BRAND_LONG, product=config.PRODUCT)
 templates.env.globals["asset_version"] = _asset_version()
 
 

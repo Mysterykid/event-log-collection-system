@@ -1,6 +1,7 @@
-# Event Log Collection Server
+# IT-BB (IT BlackBox) - Event Log Collection Server
 
-The central server for the **Multi-Platform Event Log Collection Agent**.
+**IT-BB** is the brand name of the **Multi-Platform Event Log Collection System**.
+This is its central server, used by the **IT-BB Agent** (Multi-Platform Event Log Collection Agent).
 Agents on Windows and Linux register with it and upload their logs over HTTPS.
 The data is stored in a database and served to the monitoring dashboard.
 
@@ -39,8 +40,32 @@ python -m venv .venv           # first time only
 
 On the website, go to **Devices → Add device**, choose Windows or Linux and a name. You get an enrollment token
 (viewable any time on the device page, valid for 48 hours, works once).
-In the agent, open the **Cloud** tab, enter the server URL and the token, then click **Register this device**.
-Or use the command line:
+The device page shows how to install the agent:
+
+* **Windows**: a **Download IT-BB Agent for Windows** button (`IT-BB-Agent.exe`, no Python needed). Run it,
+  open the **Cloud** tab, enter the server URL and the token, then click **Register this device**.
+  The `.exe` is not code-signed, so Windows SmartScreen may ask once: **More info -> Run anyway**.
+* **Linux**: one command that downloads the agent, registers the device and runs it as the
+  `itbb-agent` systemd service (needs `python3` and `curl`):
+  `curl -fsSL https://SERVER/install.sh | sudo sh -s -- TOKEN`.
+  A `.tar.gz` download for running the agent with its desktop window is also offered.
+
+### Agent downloads
+
+The files are not in Git. Build them on a Windows PC (the `.exe` can only be built on Windows) with a
+Python that has PyInstaller, pystray and Pillow:
+
+```powershell
+py -m pip install pyinstaller pystray Pillow
+py build_agent.py
+```
+
+This writes `IT-BB-Agent.exe`, `itbb-agent-linux.tar.gz` and `manifest.json` (version, size, SHA-256)
+to `downloads/` (or `ELS_DOWNLOADS_DIR`). Copy that folder to the server whenever the agent changes.
+They are served at `/download/agent/windows`, `/download/agent/linux` and `/install.sh` without a login:
+the agent code is not secret, only an enrollment token can register a device.
+
+Or register from the command line:
 
 ```powershell
 python main.py --register http://127.0.0.1:8000 elt_xxxxxxxx

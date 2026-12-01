@@ -32,7 +32,7 @@ def user_reports(request: Request, preset: str = "7d", start: str = "", end: str
     since, until, preset = reports.period(preset, start, end, tz)
     rep = reports.user_report(db, user, since, until, agent_id)
     agents = list(db.scalars(select(Agent).where(Agent.owner_id == user.id).order_by(Agent.name)))
-    return _out(request, user, rep, format, "eventlog-report", action="/reports", agents=agents,
+    return _out(request, user, rep, format, "itbb-report", action="/reports", agents=agents,
                 f={"preset": preset, "start": start, "end": end, "agent_id": agent_id})
 
 
@@ -42,5 +42,5 @@ def admin_reports(request: Request, preset: str = "7d", start: str = "", end: st
                   user: User = Depends(page_admin), db: Session = Depends(get_db)):
     since, until, preset = reports.period(preset, start, end, tz)
     rep = reports.admin_report(db, since, until)
-    return _out(request, user, rep, format, "eventlog-system-report", action="/admin/reports", agents=None,
+    return _out(request, user, rep, format, "itbb-system-report", action="/admin/reports", agents=None,
                 f={"preset": preset, "start": start, "end": end, "agent_id": ""})

@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from . import config, devices
+from . import config, devices, pages_download
 from .db import get_db
 from .models import Agent, Event, User, utcnow
 from .security import check_csrf, page_user
@@ -100,6 +100,7 @@ def device_page(agent_id: str, request: Request, user: User = Depends(page_user)
     return render(request, "app/device.html", user, title=a.name, a=a,
                   state=devices.state(a, now), token=devices.current_token(a),
                   server_url=config.PUBLIC_URL, valid_hours=config.TOKEN_VALID_HOURS,
+                  downloads=pages_download.available(),
                   pending_days=config.PENDING_DEVICE_DAYS,
                   remove_at=(a.created_at + timedelta(days=config.PENDING_DEVICE_DAYS)
                              if a.status == "pending" and not a.registered_at else None),

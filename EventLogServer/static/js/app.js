@@ -1,4 +1,4 @@
-/* Event Log Collection System - shared page behaviour (no external libraries). */
+/* IT-BB (IT BlackBox) - shared page behaviour (no external libraries). */
 "use strict";
 
 const ELS = (() => {

@@ -4,7 +4,7 @@
 {% block body %}
 <aside class="sidebar" id="sidebar">
   <a class="brand" href="{{ '/admin' if user.is_admin else '/overview' }}">
-    <img src="{{ url_for('static', path='img/logo.svg') }}" alt="" width="28" height="28"><span>EventLog</span>
+    <img src="{{ url_for('static', path='img/logo.svg') }}" alt="" width="28" height="28"><span title="{{ brand_long }}">{{ brand }}</span>
   </a>
   <div class="role-badge {{ 'role-admin' if user.is_admin else 'role-user' }}">
     {{ "Administrator" if user.is_admin else "User" }}

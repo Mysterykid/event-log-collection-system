@@ -151,7 +151,7 @@ def telegram_disconnect(request: Request, user: User = Depends(page_any), db: Se
     db.commit()
     if chat:
         try:
-            telegram.send(db, chat, "Disconnected from EventLog on the website. No more alerts here.")
+            telegram.send(db, chat, "Disconnected from IT-BB on the website. No more alerts here.")
         except telegram.TelegramError:
             pass
     flash(request, "Telegram disconnected.", "success")

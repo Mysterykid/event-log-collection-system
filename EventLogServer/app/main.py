@@ -30,6 +30,7 @@ from .pages_account import router as account_router
 from .pages_admin import router as admin_router
 from .pages_alerts import router as alerts_router
 from .pages_devices import router as devices_router
+from .pages_download import router as download_router
 from .pages_logs import router as logs_router
 from .pages_public import router as public_router
 from .pages_reports import router as reports_router
@@ -59,7 +60,7 @@ async def lifespan(_app: FastAPI):
         poller.stop()
 
 
-app = FastAPI(title="Event Log Collection Server", version=__version__, lifespan=lifespan)
+app = FastAPI(title="IT-BB Event Log Collection Server", version=__version__, lifespan=lifespan)
 app.add_middleware(GzipRequestMiddleware, max_bytes=config.MAX_BODY_BYTES)
 app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY, session_cookie="els_session",
                    max_age=SESSION_HOURS * 3600, same_site="lax", https_only=config.COOKIE_SECURE)
@@ -72,6 +73,7 @@ app.include_router(read_router)
 app.include_router(overview_router)
 app.include_router(public_router)
 app.include_router(devices_router)
+app.include_router(download_router)
 app.include_router(logs_router)
 app.include_router(alerts_router)
 app.include_router(account_router)
