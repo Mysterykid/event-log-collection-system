@@ -10,6 +10,8 @@ page creates normal users only.
   python manage.py list-agents
   python manage.py revoke-agent AGENT_ID
   python manage.py purge [--days 90]      delete events older than the retention period
+  python manage.py setting KEY [VALUE]    show / change an admin setting (secrets are asked for)
+  python manage.py telegram-webhook [--remove]   use a webhook for the Telegram bot (AWS)
 """
 
 from __future__ import annotations
@@ -105,6 +107,37 @@ def purge(a, db):
     print(f"Deleted {n} events older than {days} days")
 
 
+def setting(a, db):
+    from app import store
+    if a.key not in store.DEFAULTS:
+        sys.exit("Unknown setting. Known: " + ", ".join(store.DEFAULTS))
+    secret = store.DEFAULTS[a.key][1]
+    if a.value is None and not secret:
+        print(f"{a.key} = {store.get(db, a.key)!r}")
+        return
+    value = a.value if a.value is not None else getpass.getpass(f"{a.key} (hidden): ")
+    store.set_(db, a.key, value)
+    if a.key == "telegram_bot_token":        # new bot: forget the old name and position
+        store.set_(db, "telegram_bot_username", "")
+        store.set_(db, "telegram_update_offset", "0")
+    db.commit()
+    print(f"{a.key} saved" + (" (encrypted)" if secret else ""))
+
+
+def telegram_webhook(a, db):
+    from app import telegram
+    try:
+        if a.remove:
+            telegram.call(telegram.token(db), "deleteWebhook")
+            print("Webhook removed. Set ELS_TELEGRAM_MODE=polling to read messages by polling.")
+        else:
+            url = telegram.set_webhook(db)
+            print(f"Telegram now sends bot messages to {url}")
+            print("Set ELS_TELEGRAM_MODE=webhook on this server so it stops polling.")
+    except telegram.TelegramError as exc:
+        sys.exit(str(exc))
+
+
 def main():
     p = argparse.ArgumentParser(description="Event Log Server admin tool")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -121,6 +154,10 @@ def main():
     sub.add_parser("list-agents").set_defaults(fn=list_agents)
     s = sub.add_parser("revoke-agent"); s.add_argument("agent_id"); s.set_defaults(fn=revoke_agent)
     s = sub.add_parser("purge"); s.add_argument("--days", type=int); s.set_defaults(fn=purge)
+    s = sub.add_parser("setting"); s.add_argument("key"); s.add_argument("value", nargs="?")
+    s.set_defaults(fn=setting)
+    s = sub.add_parser("telegram-webhook"); s.add_argument("--remove", action="store_true")
+    s.set_defaults(fn=telegram_webhook)
     a = p.parse_args()
 
     init_db()

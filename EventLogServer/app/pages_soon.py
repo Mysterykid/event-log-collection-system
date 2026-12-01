@@ -6,15 +6,13 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request
 
 from .models import User
-from .security import page_admin, page_any, page_user
+from .security import page_admin, page_user
 from .web import ADMIN_NAV, USER_NAV, render
 
 router = APIRouter(include_in_schema=False)
 
 PLANNED = {
-    "/alerts": "Critical and Error alerts, acknowledge / resolve, Telegram and e-mail notifications.",
     "/reports": "Reports per period and device, print to PDF or download CSV.",
-    "/account": "Profile, change password and alert channels (Telegram, e-mail).",
     "/admin": "Server CPU, memory, disk, database size, uptime and system alerts.",
     "/admin/agents": "All agents with owner and key pointer: revoke, rotate key, delete.",
     "/admin/users": "All users: disable / enable, reset password, delete.",
@@ -23,7 +21,6 @@ PLANNED = {
     "/admin/reports": "System reports: users, agents, traffic and system alerts.",
 }
 TITLES = {url: label for url, label, _ in USER_NAV + ADMIN_NAV}
-TITLES["/account"] = "My Account"
 
 
 def _make(url: str, dep):
@@ -34,4 +31,4 @@ def _make(url: str, dep):
 
 
 for _url in PLANNED:
-    _make(_url, page_any if _url == "/account" else page_admin if _url.startswith("/admin") else page_user)
+    _make(_url, page_admin if _url.startswith("/admin") else page_user)

@@ -6,7 +6,10 @@ Every minute:
 Every hour:
   * delete events older than the retention period (admin setting)
   * delete traffic / login history older than 7 days
-Later phases add offline detection, alerts and system checks here.
+  * open an alert when a device goes offline, resolve it when it is back
+Every hour also:
+  * delete resolved alerts older than the retention period, and old
+    notification history
 """
 
 from __future__ import annotations
@@ -19,9 +22,9 @@ from typing import Callable, List, Tuple
 
 from sqlalchemy import delete, select, update
 
-from . import config, store
+from . import alerts, config, notify, store
 from .db import SessionLocal
-from .models import Agent, Event, LoginAttempt, RequestLog, utcnow
+from .models import Agent, Event, LoginAttempt, NotificationLog, RequestLog, utcnow
 
 log = logging.getLogger("uvicorn.error")
 
@@ -56,16 +59,30 @@ def purge_history(db) -> int:
     cutoff = utcnow() - timedelta(days=config.REQUEST_LOG_DAYS)
     n = db.execute(delete(RequestLog).where(RequestLog.ts < cutoff)).rowcount
     n += db.execute(delete(LoginAttempt).where(LoginAttempt.ts < cutoff)).rowcount
+    n += db.execute(delete(NotificationLog).where(
+        NotificationLog.sent_at < utcnow() - timedelta(days=config.NOTIFICATION_LOG_DAYS))).rowcount
     db.commit()
     return n
+
+
+def offline_devices(db) -> int:
+    ids = alerts.check_offline(db)
+    notify.send_alerts(ids)
+    return len(ids)
+
+
+def purge_old_alerts(db) -> int:
+    return alerts.purge_resolved(db, store.get_int(db, "retention_days") or config.RETENTION_DAYS)
 
 
 # (function, every N seconds)
 JOBS: List[Tuple[Callable, int]] = [
     (expire_tokens, 60),
     (remove_stale_pending, 60),
+    (offline_devices, 60),
     (purge_old_events, 3600),
     (purge_history, 3600),
+    (purge_old_alerts, 3600),
 ]
 
 

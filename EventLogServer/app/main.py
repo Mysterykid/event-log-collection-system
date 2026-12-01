@@ -19,12 +19,15 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import __version__, config
+from . import telegram
 from .api_agents import router as agent_router
 from .api_overview import router as overview_router
 from .api_read import router as read_router
 from .db import SessionLocal, init_db
 from .gzip_request import GzipRequestMiddleware
 from .jobs import JobRunner
+from .pages_account import router as account_router
+from .pages_alerts import router as alerts_router
 from .pages_devices import router as devices_router
 from .pages_logs import router as logs_router
 from .pages_public import router as public_router
@@ -43,11 +46,15 @@ async def lifespan(_app: FastAPI):
     if config.SECRET_KEY_FROM_FILE:
         log.warning("ELS_SECRET_KEY is not set - using data/secret.key (fine for development).")
     jobs = JobRunner()
+    poller = telegram.Poller()
     if config.RUN_JOBS:
         jobs.start()
+        if config.TELEGRAM_MODE == "polling":
+            poller.start()
     yield
     if config.RUN_JOBS:
         jobs.stop()
+        poller.stop()
 
 
 app = FastAPI(title="Event Log Collection Server", version=__version__, lifespan=lifespan)
@@ -63,6 +70,9 @@ app.include_router(overview_router)
 app.include_router(public_router)
 app.include_router(devices_router)
 app.include_router(logs_router)
+app.include_router(alerts_router)
+app.include_router(account_router)
+app.include_router(telegram.router)
 app.include_router(soon_router)
 
 

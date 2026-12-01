@@ -12,7 +12,7 @@
   <nav class="side-nav">
     {% for url, label, ic in nav %}
       {% set active = path == url or (url not in ("/admin",) and path.startswith(url + "/")) %}
-      <a href="{{ url }}" class="{{ 'active' if active }}">{{ icon(ic) }}<span>{{ label }}</span></a>
+      <a href="{{ url }}" class="{{ 'active' if active }}">{{ icon(ic) }}<span>{{ label }}</span>{% if badges.get(url) %}<span class="nav-badge" title="{{ badges[url] }} new">{{ badges[url] if badges[url] < 100 else "99+" }}</span>{% endif %}</a>
     {% endfor %}
     <div class="side-sep"></div>
     <a href="/account" class="{{ 'active' if path == '/account' }}">{{ icon("user") }}<span>My Account</span></a>

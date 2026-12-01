@@ -1,0 +1,107 @@
+{% extends "app/_layout.html" %}
+{% from "_macros.html" import icon %}
+{% block content %}
+{% set labels = {"new": "New", "acknowledged": "Acknowledged", "resolved": "Resolved"} %}
+{% set pills = {"new": "critical", "acknowledged": "warning", "resolved": "ok"} %}
+
+<div class="stat-row">
+  <a class="stat-chip {{ 'active' if f.status == 'open' and not single_id }}" href="/alerts">Open <b>{{ counts.new + counts.acknowledged }}</b></a>
+  <a class="stat-chip {{ 'active' if f.status == 'new' }}" href="/alerts?status=new"><span class="dot dot-new"></span>New <b>{{ counts.new }}</b></a>
+  <a class="stat-chip {{ 'active' if f.status == 'acknowledged' }}" href="/alerts?status=acknowledged"><span class="dot dot-ack"></span>Acknowledged <b>{{ counts.acknowledged }}</b></a>
+  <a class="stat-chip {{ 'active' if f.status == 'resolved' }}" href="/alerts?status=resolved"><span class="dot dot-online"></span>Resolved <b>{{ counts.resolved }}</b></a>
+  <a class="stat-chip {{ 'active' if f.status == 'all' }}" href="/alerts?status=all">All</a>
+</div>
+
+{% if single_id %}
+<div class="flash flash-info">Showing one alert from a notification. <a href="/alerts">Show all open alerts &rarr;</a></div>
+{% endif %}
+
+<div class="card">
+  {% if not single_id %}
+  <form class="filters" method="get" action="/alerts">
+    <input type="hidden" name="status" value="{{ f.status }}">
+    <input type="search" name="q" value="{{ f.q }}" placeholder="Search source, event ID or text" aria-label="Search">
+    <select name="level" aria-label="Type">
+      <option value="">All types</option>
+      <option value="Critical" {{ 'selected' if f.level == 'Critical' }}>Critical</option>
+      <option value="Error" {{ 'selected' if f.level == 'Error' }}>Error</option>
+      <option value="offline" {{ 'selected' if f.level == 'offline' }}>Device offline</option>
+    </select>
+    <select name="agent_id" aria-label="Device">
+      <option value="">All devices</option>
+      {% for d in devices.values() %}<option value="{{ d.id }}" {{ 'selected' if f.agent_id == d.id }}>{{ d.name }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-outline" type="submit">Filter</button>
+    {% if f.q or f.level or f.agent_id %}<a class="btn btn-ghost" href="/alerts?status={{ f.status }}">Clear</a>{% endif %}
+  </form>
+  {% endif %}
+
+  {% if rows %}
+  <form method="post" action="/alerts/status" id="alert-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <input type="hidden" name="back" value="{{ back }}">
+    <div class="bulk-bar">
+      <label class="check"><input type="checkbox" id="select-all"> <span>Select all</span></label>
+      <span class="muted small" id="selected-count"></span>
+      <span class="bulk-actions">
+        <button class="btn btn-sm btn-outline" name="status" value="acknowledged" data-bulk disabled>Acknowledge</button>
+        <button class="btn btn-sm btn-outline" name="status" value="resolved" data-bulk disabled>Resolve</button>
+        <button class="btn btn-sm btn-ghost" name="status" value="new" data-bulk disabled>Reopen</button>
+      </span>
+    </div>
+    <div class="table-wrap">
+    <table class="alert-table">
+      <thead><tr><th class="w-check"></th><th>Alert</th><th>Device</th><th class="num">Count</th><th>Last seen</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+      {% for a in rows %}{% set d = devices.get(a.agent_id) %}
+        <tr class="alert-row st-{{ a.status }} {{ 'highlight' if single_id == a.id }}">
+          <td><input type="checkbox" name="ids" value="{{ a.id }}" aria-label="Select alert"></td>
+          <td>
+            <div class="alert-title">
+              {% if a.kind == "offline" %}<span class="pill pill-muted">Offline</span>
+              {% else %}<span class="pill pill-{{ a.level | lower }}">{{ a.level }}</span>{% endif %}
+              {% if a.kind == "event" and a.event_id %}
+                <a href="/logs?event={{ a.event_id }}" title="Open the latest event">{{ a.title }}</a>
+              {% else %}<span>{{ a.title }}</span>{% endif %}
+            </div>
+            <div class="muted small">First seen <time data-utc="{{ a.first_seen | iso }}"></time>
+              {% if a.note %} &middot; {{ a.note }}{% endif %}
+              {% if a.kind == "event" %} &middot; <a href="/logs?agent_id={{ a.agent_id }}&level={{ a.level }}&q={{ (a.group_key.split('|')[1] or a.group_key.split('|')[0]) | urlencode }}&range=7d">all events</a>{% endif %}</div>
+          </td>
+          <td class="nowrap">{% if d %}<a href="/devices/{{ d.id }}">{{ d.name }}</a>{% else %}-{% endif %}</td>
+          <td class="num">{% if a.count > 1 %}<span class="count-badge" title="Grouped: happened {{ a.count }} times">&times;{{ a.count }}</span>{% else %}1{% endif %}</td>
+          <td class="nowrap"><time data-utc="{{ a.last_seen | iso }}" data-format="ago"></time></td>
+          <td><span class="pill pill-{{ pills[a.status] }}">{{ labels[a.status] }}</span></td>
+          <td class="nowrap row-actions">
+            {% if a.status == "new" %}<button class="btn btn-sm btn-outline" name="one" value="{{ a.id }}:acknowledged">Acknowledge</button>{% endif %}
+            {% if a.status != "resolved" %}<button class="btn btn-sm btn-outline" name="one" value="{{ a.id }}:resolved">Resolve</button>
+            {% else %}<button class="btn btn-sm btn-ghost" name="one" value="{{ a.id }}:new">Reopen</button>{% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </form>
+  {% if total > page_size and not single_id %}
+  <div class="pager">
+    {% set qs = "status=" ~ f.status ~ "&level=" ~ f.level ~ "&agent_id=" ~ f.agent_id ~ "&q=" ~ (f.q | urlencode) %}
+    {% if offset > 0 %}<a class="btn btn-sm btn-outline" href="/alerts?{{ qs }}&offset={{ [offset - page_size, 0] | max }}">&larr; Newer</a>{% endif %}
+    <span class="muted small">{{ offset + 1 }}&ndash;{{ [offset + page_size, total] | min }} of {{ total }}</span>
+    {% if offset + page_size < total %}<a class="btn btn-sm btn-outline" href="/alerts?{{ qs }}&offset={{ offset + page_size }}">Older &rarr;</a>{% endif %}
+  </div>
+  {% endif %}
+  {% else %}
+  <div class="empty-state">
+    {{ icon("check", 40) }}
+    <h2>{% if single_id %}Alert not found{% elif f.status in ("open", "new") %}No open alerts{% else %}No alerts here{% endif %}</h2>
+    <p class="muted">Critical and Error events, and devices that go offline, show up here.
+      Repeats of the same problem are grouped into one alert.</p>
+  </div>
+  {% endif %}
+</div>
+
+<p class="muted small mt">{{ icon("bell", 14) }} Notifications: choose Telegram and e-mail alerts on
+  <a href="/account#notifications">My Account</a>.</p>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/alerts.js') }}?v={{ app_version }}"></script>{% endblock %}

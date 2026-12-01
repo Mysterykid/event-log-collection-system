@@ -54,9 +54,22 @@ def render(request: Request, name: str, user: Optional[User] = None, status_code
            **ctx: Any) -> HTMLResponse:
     messages = request.session.pop("flash", []) if "flash" in request.session else []
     nav = (ADMIN_NAV if user.is_admin else USER_NAV) if user else []
+    badges = {}
+    if user and not user.is_admin and name.startswith("app/"):
+        badges["/alerts"] = new_alert_count(user.id)
     return templates.TemplateResponse(request, name, {
-        "user": user, "nav": nav, "path": request.url.path, "messages": messages,
+        "user": user, "nav": nav, "badges": badges, "path": request.url.path, "messages": messages,
         "csrf": csrf_token(request), **ctx}, status_code=status_code)
+
+
+def new_alert_count(user_id: int) -> int:
+    """Number shown next to "Alerts" in the menu."""
+    from sqlalchemy import func, select
+    from .db import SessionLocal
+    from .models import Alert
+    with SessionLocal() as db:
+        return db.scalar(select(func.count()).select_from(Alert).where(
+            Alert.owner_id == user_id, Alert.status == "new")) or 0
 
 
 def redirect(url: str) -> RedirectResponse:

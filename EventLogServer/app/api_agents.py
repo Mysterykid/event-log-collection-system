@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import json
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from . import config, store
+from . import alerts, config, notify, store
 from .db import get_db
 from .identity import key_pointer, make_api_key, os_code
 from .models import Agent, Event, utcnow
@@ -102,8 +102,8 @@ def heartbeat(req: HeartbeatRequest, agent: Agent = Depends(current_agent),
 
 # -------------------------------------------------------------------- upload
 @router.post("/logs", response_model=EventBatchResponse)
-def upload_logs(body: dict = Depends(json_body), agent: Agent = Depends(current_agent),
-                db: Session = Depends(get_db)):
+def upload_logs(background: BackgroundTasks, body: dict = Depends(json_body),
+                agent: Agent = Depends(current_agent), db: Session = Depends(get_db)):
     """Receive a batch of events. Events already stored (same record_key)
     are skipped, so an agent can safely re-send after a network error."""
     try:
@@ -137,16 +137,20 @@ def upload_logs(body: dict = Depends(json_body), agent: Agent = Depends(current_
         db.commit()
     except IntegrityError:                      # two uploads raced: insert one by one
         db.rollback()
-        inserted = 0
+        stored = []
         for r in rows:
             db.add(r)
             try:
                 db.commit()
-                inserted += 1
+                stored.append(r)
             except IntegrityError:
                 db.rollback()
-        rows = rows[:inserted]
+        rows = stored
     agent = db.merge(agent)
     agent.events_received += len(rows)
     db.commit()
+    # Critical / Error -> alerts (grouped); notifications are sent after the response
+    new_alerts = alerts.from_events(db, agent, rows)
+    if new_alerts:
+        background.add_task(notify.send_alerts, new_alerts)
     return EventBatchResponse(accepted=len(rows), duplicates=len(batch.events) - len(rows))

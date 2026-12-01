@@ -63,3 +63,15 @@ UPLOAD_INTERVAL_SECONDS = int(os.environ.get("ELS_UPLOAD_INTERVAL", "30"))
 OFFLINE_AFTER_SECONDS = int(os.environ.get("ELS_OFFLINE_AFTER", "180"))
 # Set to 1 behind nginx so the real client IP (X-Forwarded-For) is recorded.
 BEHIND_PROXY = os.environ.get("ELS_BEHIND_PROXY", "0") == "1"
+
+# ---- notifications
+# Telegram updates (the user's "/start CODE" when connecting the bot):
+#   polling - the server asks Telegram for new messages (works on a local PC)
+#   webhook - Telegram calls /api/v1/telegram/webhook (needs a public HTTPS URL, e.g. on AWS;
+#             run "python manage.py telegram-webhook" once after setting the bot token)
+#   off     - do not read updates (sending alerts still works)
+TELEGRAM_MODE = os.environ.get("ELS_TELEGRAM_MODE", "polling")
+TELEGRAM_API = os.environ.get("ELS_TELEGRAM_API", "https://api.telegram.org").rstrip("/")
+TELEGRAM_LINK_MINUTES = 15              # how long a "Connect Telegram" link works
+NOTIFY_PER_HOUR = int(os.environ.get("ELS_NOTIFY_PER_HOUR", "30"))   # per user and channel
+NOTIFICATION_LOG_DAYS = 30

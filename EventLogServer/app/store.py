@@ -45,7 +45,8 @@ DEFAULTS: Dict[str, tuple] = {
     "claude_model": ("claude-haiku-5-5", False),
     # notifications
     "telegram_bot_token": ("", True),
-    "telegram_bot_username": ("", False),
+    "telegram_bot_username": ("", False),      # filled in automatically from the token
+    "telegram_update_offset": ("0", False),    # last Telegram update read (polling)
     "smtp_host": ("", False),
     "smtp_port": ("587", False),
     "smtp_user": ("", False),

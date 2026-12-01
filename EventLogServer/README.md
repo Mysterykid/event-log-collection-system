@@ -85,6 +85,10 @@ Agent ID   AG3064-01-011226              API key   AK3064-01_x7Kp2QmZ...(40 lett
 | Times | Stored in UTC. The API returns ISO-8601 times with `Z` |
 | Cause & solution | For each event the Log Explorer shows a possible cause and solution. Order: built-in **knowledge base** (common Windows event IDs and Linux messages) → saved answer → **AI** (Ollama or Claude, set by the admin, labelled "AI-suggested") → general guidance for the log type. Only the event's source, ID, level and message are sent to the AI, never device names or IPs. AI answers are cached, so the same problem is asked only once |
 | Overview charts | Hand-drawn SVG (no chart library). Buckets are in the viewer's local time. Priority colours were checked for colour-blind safety in light and dark themes |
+| Alerts | Critical and Error events from the last 24 hours create alerts. Repeats of the same problem (device + source + event ID + level) are **grouped** into the open alert, which counts them. Status: New → Acknowledged → Resolved; if a resolved problem happens again a new alert opens. A device without contact for 3 minutes gets an **offline** alert, resolved automatically when it is back |
+| Notifications | Each user picks Telegram and/or e-mail and which levels go where (My Account). Only new alerts are sent, not repeats; at most 30 messages per user and channel per hour. Every attempt is kept in the notification log. Messages are sent after the upload response, so agents never wait for them |
+| Telegram | The user clicks **Connect Telegram** and opens `t.me/<bot>?start=<code>`. The code is random, works once and expires after 15 minutes; no phone number is shared. The server reads bot messages by **polling** (local) or a **webhook** with a secret header (AWS). `/stop` in the chat disconnects |
+| My Account | Profile, password change (signs out other sessions), alert channels with test buttons. Changing the e-mail needs the current password; wrong passwords there are limited to 5 per 15 minutes |
 
 ## API
 
@@ -102,6 +106,7 @@ Agent ID   AG3064-01-011226              API key   AK3064-01_x7Kp2QmZ...(40 lett
 | GET | `/api/v1/events/{id}` | user | One own event with device name and platform |
 | GET | `/api/v1/events/{id}/explain` | user | Possible cause and solution for an event |
 | GET | `/api/v1/events/export.csv` | user | CSV export with the same filters as `/events` (max 50 000 rows) |
+| GET | `/api/v1/alerts` | user | Own alerts. `status=open\|new\|acknowledged\|resolved\|all`, `level`, `agent_id`, `q` |
 
 ## Admin commands
 
@@ -112,6 +117,8 @@ python manage.py reset-password NAME
 python manage.py list-users
 python manage.py list-agents        |  revoke-agent AGENT_ID
 python manage.py purge [--days 90]  delete events older than the retention period
+python manage.py setting KEY [VALUE]   show / change an admin setting, e.g. telegram_bot_token (secrets are asked for)
+python manage.py telegram-webhook      on AWS: let Telegram call the server instead of polling
 ```
 
 ## Configuration
@@ -120,3 +127,8 @@ Settings come from environment variables or a `.env` file. See `.env.example`.
 On AWS, set at least `ELS_DATABASE_URL` (PostgreSQL), `ELS_SECRET_KEY`, `ELS_COOKIE_SECURE=1`,
 `ELS_PUBLIC_URL` and `ELS_BEHIND_PROXY=1`. Without `ELS_SECRET_KEY` a key is generated once and kept in
 `data/secret.key` (fine for development).
+
+Telegram: create a bot with @BotFather and save its token (`python manage.py setting telegram_bot_token`,
+or the admin Settings page). Locally the server polls Telegram (`ELS_TELEGRAM_MODE=polling`, the default).
+On AWS with HTTPS, run `python manage.py telegram-webhook` once and set `ELS_TELEGRAM_MODE=webhook`.
+E-mail: set the `smtp_*` settings (host, port, user, password, from, `smtp_tls` = starttls | ssl | none).

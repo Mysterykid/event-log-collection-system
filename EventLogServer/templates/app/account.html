@@ -1,0 +1,152 @@
+{% extends "app/_layout.html" %}
+{% from "_macros.html" import icon %}
+{% block content %}
+<div class="grid grid-2 account-grid">
+
+  {# ------------------------------------------------------------ profile #}
+  <section class="card" id="profile">
+    <div class="card-head"><h3>{{ icon("user") }} Profile</h3>
+      <span class="pill {{ 'role-admin' if user.is_admin else 'pill-info' }}">{{ "Administrator" if user.is_admin else "User" }}</span></div>
+    <form method="post" action="/account/profile" class="form">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <label>Username<input value="{{ user.username }}" disabled><span class="hint">The username cannot be changed.</span></label>
+      <label>Full name<input name="full_name" value="{{ user.full_name }}" maxlength="128" autocomplete="name"></label>
+      <label>E-mail<input type="email" name="email" value="{{ user.email }}" maxlength="255" required autocomplete="email"
+        data-original="{{ user.email }}"><span class="hint">Alerts are e-mailed here.</span></label>
+      <label class="hidden" id="email-password">Current password
+        <input type="password" name="password" autocomplete="current-password">
+        <span class="hint">Needed to change the e-mail address.</span></label>
+      <div class="form-actions"><button class="btn btn-primary" type="submit">Save profile</button></div>
+    </form>
+    <dl class="kv compact-kv mt">
+      <dt>Member since</dt><dd><time data-utc="{{ user.created_at | iso }}"></time></dd>
+      <dt>Last login</dt><dd>{% if user.last_login %}<time data-utc="{{ user.last_login | iso }}"></time>{% else %}-{% endif %}</dd>
+      <dt>Password changed</dt><dd><time data-utc="{{ user.password_changed_at | iso }}"></time></dd>
+    </dl>
+  </section>
+
+  {# ----------------------------------------------------------- password #}
+  <section class="card" id="password">
+    <div class="card-head"><h3>{{ icon("key") }} Change password</h3></div>
+    <form method="post" action="/account/password" class="form">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <label>Current password<span class="pw-wrap"><input type="password" name="current" required autocomplete="current-password">
+        <button type="button" class="pw-toggle" aria-label="Show password">Show</button></span></label>
+      <label>New password<span class="pw-wrap"><input type="password" name="new" required minlength="8" maxlength="128" autocomplete="new-password">
+        <button type="button" class="pw-toggle" aria-label="Show password">Show</button></span>
+        <span class="hint">At least 8 characters with three of: lowercase, uppercase, numbers, symbols.</span></label>
+      <label>Confirm new password<input type="password" name="confirm" required autocomplete="new-password"></label>
+      <div class="form-actions"><button class="btn btn-primary" type="submit">Change password</button></div>
+    </form>
+    <p class="muted small">Changing the password signs you out on every other browser.</p>
+  </section>
+</div>
+
+{# -------------------------------------------------------------- channels #}
+<h2 class="section-title" id="notifications">{{ icon("bell") }} Alert notifications</h2>
+<p class="muted">{% if user.is_admin %}As administrator you receive system alerts (server resources, attacks) on these channels.
+  {% else %}Choose where your Critical and Error alerts are sent. Repeats of the same problem are grouped, so you
+  get one message per problem, not one per event.{% endif %}</p>
+
+<div class="grid grid-2">
+  {# Telegram #}
+  <section class="card channel-card">
+    <div class="card-head"><h3>Telegram</h3>
+      {% if user.telegram_chat_id %}<span class="pill pill-ok">Connected</span>
+      {% else %}<span class="pill pill-muted">Not connected</span>{% endif %}</div>
+
+    {% if not tg_ready %}
+      <p class="muted">The administrator has not set up the Telegram bot yet.</p>
+    {% elif user.telegram_chat_id %}
+      <form method="post" action="/account/notify/telegram" class="form">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <label class="check"><input type="checkbox" name="enabled" {{ 'checked' if user.notify_telegram }}> Send alerts to Telegram</label>
+        {% if not user.is_admin %}
+        <fieldset class="level-pick"><legend>Levels</legend>
+          {% for lvl in levels %}<label class="check"><input type="checkbox" name="levels" value="{{ lvl }}" {{ 'checked' if lvl in user.telegram_levels }}>
+            <span class="pill pill-{{ lvl | lower }}">{{ lvl }}</span></label>{% endfor %}
+        </fieldset>
+        {% endif %}
+        <div class="form-actions start"><button class="btn btn-primary" type="submit">Save</button></div>
+      </form>
+      <div class="channel-actions">
+        <form method="post" action="/account/test/telegram"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <button class="btn btn-sm btn-outline" type="submit">Send test message</button></form>
+        <form method="post" action="/account/telegram/disconnect" data-confirm="Disconnect Telegram? You will stop getting alerts there.">
+          <input type="hidden" name="csrf_token" value="{{ csrf }}">
+          <button class="btn btn-sm btn-ghost" type="submit">Disconnect</button></form>
+      </div>
+    {% elif tg_link %}
+      <ol class="setup-steps" id="tg-connect" data-waiting="1">
+        <li>Open this link on the phone or PC where you use Telegram:<br>
+          <a class="btn btn-primary mt-s" href="{{ tg_link }}" target="_blank" rel="noopener">Open @{{ tg_bot }} in Telegram</a></li>
+        <li>Press <b>Start</b> in Telegram. This page updates by itself when it is connected.</li>
+      </ol>
+      <p class="muted small"><span class="spinner" aria-hidden="true"></span> Waiting for Telegram&hellip; The link works once and expires in
+        <b data-countdown="{{ user.telegram_link_expires | iso }}"></b>.</p>
+      <form method="post" action="/account/telegram/connect"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <button class="btn btn-sm btn-ghost" type="submit">Make a new link</button></form>
+    {% else %}
+      <p>Get alerts instantly on your phone. You will open the EventLog bot in Telegram and press <b>Start</b> &mdash;
+        no phone number or password is shared.</p>
+      <form method="post" action="/account/telegram/connect"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <button class="btn btn-primary" type="submit">Connect Telegram</button></form>
+    {% endif %}
+  </section>
+
+  {# E-mail #}
+  <section class="card channel-card">
+    <div class="card-head"><h3>E-mail</h3>
+      {% if mail_ready %}<span class="pill pill-ok">Available</span>{% else %}<span class="pill pill-muted">Not set up</span>{% endif %}</div>
+    {% if not mail_ready %}
+      <p class="muted">The administrator has not set up e-mail sending (SMTP) yet. Your choices below are kept for later.</p>
+    {% endif %}
+    <form method="post" action="/account/notify/email" class="form">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <label class="check"><input type="checkbox" name="enabled" {{ 'checked' if user.notify_email }}> Send alerts to <b>{{ user.email }}</b></label>
+      {% if not user.is_admin %}
+      <fieldset class="level-pick"><legend>Levels</legend>
+        {% for lvl in levels %}<label class="check"><input type="checkbox" name="levels" value="{{ lvl }}" {{ 'checked' if lvl in user.email_levels }}>
+          <span class="pill pill-{{ lvl | lower }}">{{ lvl }}</span></label>{% endfor %}
+      </fieldset>
+      {% endif %}
+      <div class="form-actions start"><button class="btn btn-primary" type="submit">Save</button></div>
+    </form>
+    {% if mail_ready %}
+    <div class="channel-actions">
+      <form method="post" action="/account/test/email"><input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <button class="btn btn-sm btn-outline" type="submit">Send test e-mail</button></form>
+    </div>
+    {% endif %}
+  </section>
+</div>
+
+{% if not user.is_admin %}
+<section class="card mt">
+  <form method="post" action="/account/notify/offline" class="inline-row offline-row">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <label class="check"><input type="checkbox" name="offline" {{ 'checked' if user.notify_offline }}>
+      <span><b>Device offline alerts</b><br><span class="muted small">Alert me when a device stops reporting for 3 minutes, and again when it is back
+        (sent on the channels above).</span></span></label>
+    <button class="btn btn-outline" type="submit">Save</button>
+  </form>
+</section>
+{% endif %}
+
+<section class="card mt">
+  <div class="card-head"><h3>Recent notifications</h3><span class="muted small">last 10</span></div>
+  {% if history %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Time</th><th>Channel</th><th>Message</th><th>Result</th></tr></thead>
+    <tbody>{% for n in history %}
+      <tr><td class="nowrap"><time data-utc="{{ n.sent_at | iso }}"></time></td>
+        <td>{{ "Telegram" if n.channel == "telegram" else "E-mail" }}</td>
+        <td>{% if n.alert_id and not user.is_admin %}<a href="/alerts?id={{ n.alert_id }}">{{ n.subject }}</a>{% else %}{{ n.subject }}{% endif %}</td>
+        <td>{% if n.ok %}<span class="pill pill-ok">Sent</span>{% else %}<span class="pill pill-error" title="{{ n.error }}">Failed</span>
+          <div class="muted small">{{ n.error }}</div>{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% else %}<p class="muted">No notifications sent yet.</p>{% endif %}
+</section>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/account.js') }}?v={{ app_version }}"></script>{% endblock %}
