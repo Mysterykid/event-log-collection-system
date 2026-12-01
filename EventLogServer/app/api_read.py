@@ -4,14 +4,18 @@ to the devices of the logged-in user; administrators cannot read logs."""
 
 from __future__ import annotations
 
+import csv
+import io
+
 from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import StreamingResponse
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
-from . import config
+from . import config, explain
 from .db import get_db
 from .models import Agent, Event, User, utcnow
 from .schemas import AgentOut, EventOut, EventPage
@@ -124,3 +128,65 @@ def stats(hours: int = Query(default=24, ge=1, le=24 * 365), db: Session = Depen
         "agents_total": len(agents),
         "agents_online": sum(1 for a in agents if is_online(a)),
     }
+
+
+# --------------------------------------------------------------- CSV export
+CSV_MAX_ROWS = 50_000
+
+
+@router.get("/events/export.csv")
+def export_csv(agent_id: Optional[str] = None,
+               level: Optional[List[str]] = Query(default=None),
+               category: Optional[List[str]] = Query(default=None),
+               since: Optional[datetime] = None, until: Optional[datetime] = None,
+               q: Optional[str] = Query(default=None, max_length=200),
+               db: Session = Depends(get_db), user: User = Depends(api_owner)):
+    """The filtered events as a CSV file (Critical first), at most 50,000 rows."""
+    stmt = filtered_events(user.id, agent_id, level, category, since, until, q)
+    rows = db.execute(stmt.order_by(LEVEL_ORDER, Event.timestamp.desc()).limit(CSV_MAX_ROWS)).all()
+
+    def generate():
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["Time (UTC)", "Level", "Log", "Device", "Device ID", "Source", "Event ID / code",
+                    "Description", "Log name", "Record ID"])
+        for e, name in rows:
+            # neutralise values that spreadsheet programs would run as formulas
+            desc = " ".join((e.description or "").split())
+            cells = [e.timestamp.strftime("%Y-%m-%d %H:%M:%S"), e.level, e.category, name, e.agent_id,
+                     e.source, e.code, desc, e.log_name, e.record_id]
+            w.writerow([("'" + c) if isinstance(c, str) and c[:1] in ("=", "+", "-", "@") else c
+                        for c in cells])
+            yield buf.getvalue()
+            buf.seek(0)
+            buf.truncate()
+
+    stamp = utcnow().strftime("%Y%m%d-%H%M")
+    return StreamingResponse(generate(), media_type="text/csv; charset=utf-8",
+                             headers={"Content-Disposition": f'attachment; filename="events-{stamp}.csv"'})
+
+
+# ------------------------------------------------------------- one event
+def own_event(db: Session, user: User, event_id: int):
+    row = db.execute(select(Event, Agent).join(Agent, Agent.id == Event.agent_id)
+                     .where(Event.id == event_id, Agent.owner_id == user.id)).first()
+    if row is None:
+        raise HTTPException(404, "Event not found")
+    return row
+
+
+@router.get("/events/{event_id}")
+def get_event(event_id: int, db: Session = Depends(get_db), user: User = Depends(api_owner)):
+    e, a = own_event(db, user, event_id)
+    return {**EventOut(id=e.id, agent_id=e.agent_id, hostname=a.name, timestamp=utc(e.timestamp),
+                       level=e.level, category=e.category, source=e.source, code=e.code,
+                       description=e.description, log_name=e.log_name, record_id=e.record_id,
+                       details=e.details or {}, received_at=utc(e.received_at)).model_dump(mode="json"),
+            "device_name": a.name, "device_hostname": a.hostname, "platform": a.platform}
+
+
+@router.get("/events/{event_id}/explain")
+def explain_event(event_id: int, db: Session = Depends(get_db), user: User = Depends(api_owner)):
+    """Possible cause and possible solution (knowledge base, cached AI answer or AI)."""
+    e, a = own_event(db, user, event_id)
+    return explain.explain(db, e, a)

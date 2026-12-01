@@ -1,0 +1,61 @@
+{% extends "app/_layout.html" %}
+{% from "_macros.html" import icon %}
+{% block top_actions %}<a class="btn btn-outline" id="export-csv" href="/api/v1/events/export.csv">{{ icon("download") }} Export CSV</a>{% endblock %}
+{% block content %}
+<div class="card">
+  <form id="log-filters" class="log-filters" autocomplete="off">
+    <input type="search" name="q" placeholder="Search message, source, event ID or device" aria-label="Search" class="f-search">
+    <select name="agent_id" aria-label="Device">
+      <option value="">All devices</option>
+      {% for a in agents %}<option value="{{ a.id }}">{{ a.name }} ({{ a.platform }})</option>{% endfor %}
+    </select>
+    <select name="category" aria-label="Log type">
+      <option value="">All log types</option>
+      {% for c in ["Application", "System", "Security", "Network"] %}<option>{{ c }}</option>{% endfor %}
+    </select>
+    <select name="range" aria-label="Time range">
+      <option value="24h">Last 24 hours</option>
+      <option value="7d" selected>Last 7 days</option>
+      <option value="30d">Last 30 days</option>
+      <option value="all">All time</option>
+      <option value="custom">Custom…</option>
+    </select>
+    <span class="custom-range hidden">
+      <input type="datetime-local" name="since" aria-label="From">
+      <input type="datetime-local" name="until" aria-label="To">
+    </span>
+    <select name="sort" aria-label="Sort">
+      <option value="priority">Priority first</option>
+      <option value="newest">Newest first</option>
+      <option value="oldest">Oldest first</option>
+    </select>
+    <div class="level-toggles" role="group" aria-label="Priorities">
+      {% for lvl in ["Critical", "Error", "Warning", "Information"] %}
+      <label class="lvl-toggle lvl-{{ lvl | lower }}"><input type="checkbox" name="level" value="{{ lvl }}"><span>{{ lvl }}</span></label>
+      {% endfor %}
+    </div>
+    <button type="button" class="btn btn-ghost btn-sm" id="clear-filters">Clear</button>
+  </form>
+  {% if not agents %}<p class="muted">No connected devices yet. <a href="/devices">Add a device</a> to start collecting logs.</p>{% endif %}
+
+  <div class="result-bar"><span id="result-count" class="muted">Loading…</span>
+    <span class="pager"><button type="button" class="btn btn-sm btn-outline" id="prev">&larr; Prev</button>
+      <span id="page-info" class="muted small"></span>
+      <button type="button" class="btn btn-sm btn-outline" id="next">Next &rarr;</button></span></div>
+  <div class="table-wrap"><table class="log-table">
+    <thead><tr><th>Priority</th><th>Time</th><th>Device</th><th>Log</th><th>Source</th><th>Event ID</th><th>Message</th></tr></thead>
+    <tbody id="log-rows"></tbody>
+  </table></div>
+</div>
+
+{# ---------------------------------------------------------- details panel #}
+<div class="drawer-backdrop hidden" id="drawer-backdrop"></div>
+<aside class="drawer" id="drawer" aria-hidden="true" aria-labelledby="drawer-title" role="dialog">
+  <div class="drawer-head">
+    <h2 id="drawer-title">Event details</h2>
+    <button type="button" class="icon-btn" id="drawer-close" aria-label="Close">&times;</button>
+  </div>
+  <div class="drawer-body" id="drawer-body"></div>
+</aside>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/logs.js') }}?v={{ app_version }}"></script>{% endblock %}

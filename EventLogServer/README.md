@@ -83,6 +83,8 @@ Agent ID   AG3064-01-011226              API key   AK3064-01_x7Kp2QmZ...(40 lett
 | Roles | `user`: sees only their own devices and logs. `admin`: manages the system (agents, keys, users, settings, traffic) and **cannot read log contents** |
 | Stored secrets | Enrollment tokens and admin settings such as AI / Telegram / SMTP keys are encrypted with Fernet, using a key derived from `ELS_SECRET_KEY` |
 | Times | Stored in UTC. The API returns ISO-8601 times with `Z` |
+| Cause & solution | For each event the Log Explorer shows a possible cause and solution. Order: built-in **knowledge base** (common Windows event IDs and Linux messages) → saved answer → **AI** (Ollama or Claude, set by the admin, labelled "AI-suggested") → general guidance for the log type. Only the event's source, ID, level and message are sent to the AI, never device names or IPs. AI answers are cached, so the same problem is asked only once |
+| Overview charts | Hand-drawn SVG (no chart library). Buckets are in the viewer's local time. Priority colours were checked for colour-blind safety in light and dark themes |
 
 ## API
 
@@ -96,6 +98,10 @@ Agent ID   AG3064-01-011226              API key   AK3064-01_x7Kp2QmZ...(40 lett
 | GET | `/api/v1/agents/{id}` | user | One own device, including full device info |
 | GET | `/api/v1/events` | user | Search events. Filters: `agent_id`, `level`, `category`, `since`, `until`, `q`. `sort=priority` puts Critical first |
 | GET | `/api/v1/stats` | user | Counts per level and category, and devices online |
+| GET | `/api/v1/overview` | user | Dashboard data. `period=24h\|7d\|30d`, `tz` = minutes east of UTC |
+| GET | `/api/v1/events/{id}` | user | One own event with device name and platform |
+| GET | `/api/v1/events/{id}/explain` | user | Possible cause and solution for an event |
+| GET | `/api/v1/events/export.csv` | user | CSV export with the same filters as `/events` (max 50 000 rows) |
 
 ## Admin commands
 

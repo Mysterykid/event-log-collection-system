@@ -8,3 +8,5 @@ cryptography>=42      # encrypts stored tokens / API keys
 psutil>=5.9           # server CPU, memory and disk for the admin dashboard
 # PostgreSQL driver - needed on the AWS server (not for local SQLite development)
 # psycopg[binary]>=3.2
+# Optional: only needed when the admin chooses Claude for AI explanations
+# anthropic>=1.0

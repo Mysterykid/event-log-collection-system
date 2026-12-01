@@ -1,0 +1,83 @@
+{% extends "app/_layout.html" %}
+{% from "_macros.html" import icon %}
+{% block top_actions %}
+{% if has_devices %}
+<div class="segmented" role="group" aria-label="Period">
+  <button type="button" data-period="24h" class="active">Last 24 h</button>
+  <button type="button" data-period="7d">7 days</button>
+  <button type="button" data-period="30d">30 days</button>
+</div>
+{% endif %}
+{% endblock %}
+{% block content %}
+{% if not has_devices %}
+<div class="card empty-state">
+  {{ icon("monitor", 44) }}
+  <h2>Welcome! Add your first device</h2>
+  <p>The overview shows charts and summaries once a device sends its logs.</p>
+  <a class="btn btn-primary" href="/devices/add">+ Add device</a>
+</div>
+{% else %}
+<div id="overview" class="overview">
+  <div class="grid grid-4 kpis" id="kpis">
+    {% for lvl, key in [("Critical","critical"),("Error","error"),("Warning","warning"),("Information","info")] %}
+    <a class="kpi kpi-{{ key }}" href="/logs?level={{ lvl }}" data-level="{{ lvl }}">
+      <span class="kpi-label"><i class="sw sw-{{ key }}"></i>{{ lvl }}</span>
+      <span class="kpi-value">–</span>
+      <span class="kpi-delta muted small">&nbsp;</span>
+    </a>
+    {% endfor %}
+  </div>
+
+  <div class="grid ov-row-1">
+    <section class="card">
+      <div class="card-head"><h3>Events over time</h3><span class="muted small" id="ov-range"></span></div>
+      <div id="chart-time" class="chart"></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h3>Devices</h3><a class="small" href="/devices">All devices &rarr;</a></div>
+      <div id="chart-devices" class="chart donut-wrap"></div>
+    </section>
+  </div>
+
+  <div class="grid grid-2 mt">
+    <section class="card">
+      <div class="card-head"><h3>Events by log type</h3></div>
+      <div id="chart-category" class="chart"></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h3>Top 5 problem devices</h3><span class="muted small">Critical + Error</span></div>
+      <div id="chart-top" class="chart"></div>
+    </section>
+  </div>
+
+  <section class="card mt">
+    <div class="card-head"><h3>Most frequent problems</h3><span class="muted small">Critical, Error and Warning grouped by source and event ID</span></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Priority</th><th>Source</th><th>Event ID</th><th>Example message</th><th class="num">Count</th><th class="num">Devices</th><th>Last seen</th></tr></thead>
+      <tbody id="tbl-frequent"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
+    </table></div>
+  </section>
+
+  <div class="grid grid-2 mt">
+    <section class="card">
+      <div class="card-head"><h3>Latest critical events</h3><a class="small" href="/logs?level=Critical">See all &rarr;</a></div>
+      <ul class="event-list" id="list-critical"></ul>
+    </section>
+    <section class="card">
+      <div class="card-head"><h3>Summary per device</h3></div>
+      <div class="table-wrap"><table class="compact">
+        <thead><tr><th>Device</th><th>Status</th><th class="num" title="Critical">Crit</th><th class="num" title="Error">Err</th><th class="num" title="Warning">Warn</th><th class="num" title="Information">Info</th></tr></thead>
+        <tbody id="tbl-devices"></tbody>
+      </table></div>
+    </section>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+{% if has_devices %}
+<script src="{{ url_for('static', path='js/charts.js') }}?v={{ app_version }}"></script>
+<script src="{{ url_for('static', path='js/overview.js') }}?v={{ app_version }}"></script>
+{% endif %}
+{% endblock %}
