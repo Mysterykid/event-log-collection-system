@@ -262,8 +262,7 @@ def traffic(period: str = Query("1h", pattern="^(1h|24h|7d)$"), tz: int = Query(
 
 
 # --------------------------------------------------------------- settings
-SECRET_FIELDS = {"claude_api_key", "telegram_bot_token", "smtp_password"}
-NAME_RE = re.compile(r"^[\w.:/@-]{1,100}$")
+SECRET_FIELDS = {"ai_api_key", "telegram_bot_token", "smtp_password"}
 
 
 @router.get("/admin/settings", include_in_schema=False)
@@ -271,7 +270,7 @@ def settings_page(request: Request, user: User = Depends(page_admin), db: Sessio
     values = store.all_settings(db)
     masked = {k: store.mask(values[k]) for k in SECRET_FIELDS}
     return render(request, "admin/settings.html", user, title="Settings", v=values, masked=masked,
-                  telegram_mode=config.TELEGRAM_MODE)
+                  telegram_mode=config.TELEGRAM_MODE, ai_using=explain.describe(db))
 
 
 def _int(value: str, lo: int, hi: int, label: str) -> str:
@@ -304,18 +303,25 @@ def _save_settings(section: str, request: Request, form: dict, db: Session):
     changes = {}
     try:
         if section == "ai":
-            provider = form.get("ai_provider", "none")
-            if provider not in ("none", "claude"):
-                raise ValueError("Choose whether to use the AI API.")
-            model = form.get("claude_model", "").strip()
-            if model and not NAME_RE.match(model):
-                raise ValueError("Model names may only use letters, numbers and . : / - _")
-            changes = {"ai_provider": provider, "claude_model": model or store.DEFAULTS["claude_model"][0]}
-            key = _secret(db, "claude_api_key", form)
-            if key is not None:
-                changes["claude_api_key"] = key
-            if provider == "claude" and not (key if key is not None else store.get(db, "claude_api_key")):
-                raise ValueError("Enter the Claude API key to use Claude.")
+            # two forms post here: the on/off switch (part=switch) and the key (part=key)
+            part = form.get("part", "all")
+            enabled = (form.get("ai_enabled") == "on" if part != "key"
+                       else store.get(db, "ai_enabled") == "1")
+            changes = {"ai_enabled": "1" if enabled else "0"}
+            key = _secret(db, "ai_api_key", form)
+            if key == "":                                   # "remove the saved key" ticked
+                changes.update(ai_api_key="", ai_service="", ai_model="")
+            elif key:
+                if len(key) > 400 or not key.isprintable() or " " in key:
+                    raise ValueError("That does not look like an API key.")
+                try:                                        # asks the AI service (network)
+                    service, model = explain.detect_service(key)
+                except explain.AIError as exc:
+                    raise ValueError(f"The key was not saved. {exc}")
+                changes.update(ai_api_key=key, ai_service=service, ai_model=model)
+            saved = changes.get("ai_api_key", store.get(db, "ai_api_key"))
+            if enabled and not saved:
+                raise ValueError("Enter an AI API key to turn the AI on.")
         elif section == "telegram":
             tok = _secret(db, "telegram_bot_token", form)
             if tok:
@@ -364,6 +370,11 @@ def _save_settings(section: str, request: Request, form: dict, db: Session):
             flash(request, f"Telegram bot @{name} saved.", "success")
         except telegram.TelegramError as exc:
             flash(request, f"Token saved, but Telegram did not accept it: {exc}", "warning")
+    elif section == "ai" and form.get("part") == "switch":
+        flash(request, f"AI turned {'on' if changes['ai_enabled'] == '1' else 'off'}.", "success")
+    elif section == "ai" and changes.get("ai_api_key"):
+        flash(request, f"Key accepted: {explain.describe(db)}. AI is "
+                       f"{'on' if changes['ai_enabled'] == '1' else 'off'}.", "success")
     else:
         flash(request, "Settings saved.", "success")
     return redirect(f"/admin/settings#{section}")

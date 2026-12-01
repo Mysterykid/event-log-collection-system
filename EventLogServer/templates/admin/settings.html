@@ -22,22 +22,23 @@
 <div class="grid grid-2 settings-grid">
   {# --------------------------------------------------------------- AI #}
   <section class="card" id="ai">
-    <div class="card-head"><h3>{{ icon("zap") }} AI for "possible cause &amp; solution"</h3></div>
+    <div class="card-head"><h3>{{ icon("zap") }} AI for "possible cause &amp; solution"</h3>
+      <form method="post" action="/admin/settings/ai" class="switch-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="part" value="switch">
+        <label class="switch"><input type="checkbox" role="switch" name="ai_enabled" data-autosubmit
+               {{ 'checked' if v.ai_enabled == '1' }} aria-label="Use AI">
+          <span class="switch-track" aria-hidden="true"></span>
+          <span class="switch-label">{{ 'On' if v.ai_enabled == '1' else 'Off' }}</span></label>
+        <noscript><button class="btn btn-sm btn-outline" type="submit">Save</button></noscript>
+      </form></div>
     <p class="muted small">Used only when the built-in knowledge base has no answer. Answers are labelled
       "AI-suggested" and saved, so each kind of problem is asked once. Only the event's source, ID, level and
       message are sent &mdash; never device names or IP addresses.</p>
     <form method="post" action="/admin/settings/ai" class="form">
-      <input type="hidden" name="csrf_token" value="{{ csrf }}">
-      <fieldset class="radio-row"><legend>AI API</legend>
-        {% for val, lab, desc in [("none", "Off", "knowledge base and general advice only"),
-                                  ("claude", "On (Claude API)", "Anthropic API, needs an API key")] %}
-        <label class="radio-card"><input type="radio" name="ai_provider" value="{{ val }}" {{ 'checked' if v.ai_provider == val or (val == 'none' and v.ai_provider != 'claude') }}>
-          <span><b>{{ lab }}</b><span class="muted small">{{ desc }}</span></span></label>
-        {% endfor %}
-      </fieldset>
-      {{ secret("claude_api_key", "Claude API key", "From console.anthropic.com") }}
-      <label>Claude model<input name="claude_model" value="{{ v.claude_model }}"></label>
-      <div class="form-actions start"><button class="btn btn-primary" type="submit">Save AI settings</button></div>
+      <input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="part" value="key">
+      {{ secret("ai_api_key", "AI API key", "Paste a key from Claude, OpenAI, Google Gemini, Groq, DeepSeek, Mistral, xAI or OpenRouter. The service and model are found automatically.") }}
+      {% if ai_using %}<p class="small">Using: <b>{{ ai_using }}</b></p>{% endif %}
+      <div class="form-actions start"><button class="btn btn-primary" type="submit">Save key</button></div>
     </form>
     {{ test("ai", "Test AI") }}
   </section>

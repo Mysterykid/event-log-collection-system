@@ -112,4 +112,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const msg = e.target.dataset.confirm;
     if (msg && !confirm(msg)) e.preventDefault();
   });
+
+  // <input data-autosubmit> (e.g. an on/off switch) saves its form as soon as it changes
+  document.addEventListener("change", e => {
+    if (e.target.matches("[data-autosubmit]")) e.target.form.requestSubmit();
+  });
 });

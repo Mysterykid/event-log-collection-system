@@ -38,9 +38,10 @@ def decrypt(token: str) -> str:
 # key -> (default, is_secret)
 DEFAULTS: Dict[str, tuple] = {
     # AI explanations
-    "ai_provider": ("none", False),             # none | claude
-    "claude_api_key": ("", True),
-    "claude_model": ("claude-haiku-5-5", False),
+    "ai_enabled": ("0", False),                 # 1 = on/off switch on the Settings page
+    "ai_api_key": ("", True),
+    "ai_service": ("", False),                  # found from the key, e.g. openai (see explain.SERVICES)
+    "ai_model": ("", False),                    # picked automatically from the service's model list
     # notifications
     "telegram_bot_token": ("", True),
     "telegram_bot_username": ("", False),      # filled in automatically from the token

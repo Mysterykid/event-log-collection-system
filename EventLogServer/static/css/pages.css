@@ -219,3 +219,14 @@ label.check input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--pr
 .admin-table .mono.strong, .admin-table td.mono { white-space: nowrap; }
 .admin-table .row-actions { min-width: 9rem; }
 .admin-table .row-actions .inline-form { margin: .15rem 0 .15rem .25rem; }
+
+/* on/off switch (a styled checkbox) */
+.switch-form { margin: 0; }
+.switch { display: inline-flex; align-items: center; gap: .5rem; cursor: pointer; font-weight: 600; font-size: .9rem; position: relative; }
+.switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.switch-track { width: 2.6rem; height: 1.45rem; border-radius: 999px; background: var(--border); position: relative; transition: background .15s; flex: none; }
+.switch-track::after { content: ""; position: absolute; top: .18rem; left: .2rem; width: 1.1rem; height: 1.1rem; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.3); transition: transform .15s; }
+.switch input:checked + .switch-track { background: var(--ok); }
+.switch input:checked + .switch-track::after { transform: translateX(1.1rem); }
+.switch input:focus-visible + .switch-track { outline: 2px solid var(--primary); outline-offset: 2px; }
+.switch-label { min-width: 1.8rem; }
