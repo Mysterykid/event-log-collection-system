@@ -77,7 +77,7 @@
 {% endblock %}
 {% block scripts %}
 {% if has_devices %}
-<script src="{{ url_for('static', path='js/charts.js') }}?v={{ app_version }}"></script>
-<script src="{{ url_for('static', path='js/overview.js') }}?v={{ app_version }}"></script>
+<script src="{{ url_for('static', path='js/charts.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', path='js/overview.js') }}?v={{ asset_version }}"></script>
 {% endif %}
 {% endblock %}

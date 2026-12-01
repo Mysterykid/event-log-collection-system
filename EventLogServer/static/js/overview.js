@@ -32,12 +32,12 @@
       card.href = `/logs?level=${lvl}&range=${data.period}`;
       const d = card.querySelector(".kpi-delta");
       const name = { "24h": "previous 24 h", "7d": "previous 7 days", "30d": "previous 30 days" }[data.period];
-      if (now === before) { d.className = "kpi-delta muted small"; d.textContent = `no change vs ${name}`; return; }
+      d.title = `Change compared with the ${name} (${before.toLocaleString()})`;  // shown on hover only
+      if (now === before) { d.className = "kpi-delta muted small"; d.textContent = "– 0"; return; }
       const up = now > before, bad = up === UP_IS_BAD[lvl];
-      const pct = before ? ` (${Math.round(Math.abs(now - before) / before * 100)}%)` : "";
       // more/fewer informational events is neither good nor bad
       d.className = `kpi-delta small ${lvl === "Information" ? "muted" : bad ? "delta-bad" : "delta-good"}`;
-      d.textContent = `${up ? "▲" : "▼"} ${Math.abs(now - before).toLocaleString()}${pct} vs ${name}`;
+      d.textContent = `${up ? "▲" : "▼"} ${Math.abs(now - before).toLocaleString()}`;
     });
   }
 

@@ -38,9 +38,7 @@ def decrypt(token: str) -> str:
 # key -> (default, is_secret)
 DEFAULTS: Dict[str, tuple] = {
     # AI explanations
-    "ai_provider": ("none", False),             # none | ollama | claude
-    "ollama_url": ("http://127.0.0.1:11434", False),
-    "ollama_model": ("qwen2.5:3b", False),
+    "ai_provider": ("none", False),             # none | claude
     "claude_api_key": ("", True),
     "claude_model": ("claude-haiku-5-5", False),
     # notifications

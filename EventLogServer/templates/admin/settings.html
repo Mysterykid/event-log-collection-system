@@ -28,18 +28,13 @@
       message are sent &mdash; never device names or IP addresses.</p>
     <form method="post" action="/admin/settings/ai" class="form">
       <input type="hidden" name="csrf_token" value="{{ csrf }}">
-      <fieldset class="radio-row"><legend>Provider</legend>
+      <fieldset class="radio-row"><legend>AI API</legend>
         {% for val, lab, desc in [("none", "Off", "knowledge base and general advice only"),
-                                  ("ollama", "Ollama", "free, runs on your own server"),
-                                  ("claude", "Claude", "Anthropic API, needs an API key")] %}
-        <label class="radio-card"><input type="radio" name="ai_provider" value="{{ val }}" {{ 'checked' if v.ai_provider == val }}>
+                                  ("claude", "On (Claude API)", "Anthropic API, needs an API key")] %}
+        <label class="radio-card"><input type="radio" name="ai_provider" value="{{ val }}" {{ 'checked' if v.ai_provider == val or (val == 'none' and v.ai_provider != 'claude') }}>
           <span><b>{{ lab }}</b><span class="muted small">{{ desc }}</span></span></label>
         {% endfor %}
       </fieldset>
-      <div class="grid grid-2 tight">
-        <label>Ollama address<input name="ollama_url" value="{{ v.ollama_url }}" placeholder="http://127.0.0.1:11434"></label>
-        <label>Ollama model<input name="ollama_model" value="{{ v.ollama_model }}" placeholder="qwen2.5:3b"></label>
-      </div>
       {{ secret("claude_api_key", "Claude API key", "From console.anthropic.com") }}
       <label>Claude model<input name="claude_model" value="{{ v.claude_model }}"></label>
       <div class="form-actions start"><button class="btn btn-primary" type="submit">Save AI settings</button></div>

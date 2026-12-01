@@ -1,24 +1,31 @@
-/* Log Explorer: filters, paged table (Critical first), details panel with
-   possible cause / possible solution, CSV export. Filters live in the URL so
-   a view can be bookmarked or opened from the Overview page. */
+/* Log Explorer: filters, sortable columns, endless scrolling (more rows load
+   as you scroll down), details panel with possible cause / possible solution,
+   CSV export. Filters and sort live in the URL so a view can be bookmarked or
+   opened from the Overview page. */
 "use strict";
 
 (() => {
   const esc = ELS.escapeHtml;
-  const PAGE = 50;
+  const CHUNK = 100;                           // rows fetched per scroll step
   const form = document.getElementById("log-filters");
   const rowsEl = document.getElementById("log-rows");
-  let offset = 0, total = 0, items = [];
+  const moreEl = document.getElementById("more");
+  // first click on a column: priority = Critical first, time = newest first, text = A to Z
+  const FIRST_DIR = { priority: "desc", time: "desc", device: "asc", category: "asc", source: "asc", code: "asc" };
+  let sort = "priority", dir = "desc";
+  let total = 0, items = [], loading = false, run = 0;
 
   // ---------------------------------------------------------------- filters
   function readUrl() {
     const p = new URLSearchParams(location.search);
-    for (const name of ["q", "agent_id", "category", "range", "sort", "since", "until"])
+    for (const name of ["q", "agent_id", "category", "range", "since", "until"])
       if (p.get(name) !== null && form.elements[name]) form.elements[name].value = p.get(name);
     if (p.get("agent_id") && !form.elements.agent_id.value) form.elements.agent_id.value = "";
     const levels = p.getAll("level");
     form.querySelectorAll('input[name="level"]').forEach(cb => cb.checked = levels.includes(cb.value));
-    offset = Math.max(0, parseInt(p.get("offset") || "0", 10) || 0);
+    let s = p.get("sort"), d = p.get("dir");
+    if (s === "newest" || s === "oldest") { d = s === "newest" ? "desc" : "asc"; s = "time"; }  // old links
+    if (s in FIRST_DIR) { sort = s; dir = d === "asc" || d === "desc" ? d : FIRST_DIR[s]; }
     toggleCustom();
     return p.get("event");
   }
@@ -40,6 +47,7 @@
       if (f.since.value) p.set("since", new Date(f.since.value).toISOString());
       if (f.until.value) p.set("until", new Date(f.until.value).toISOString());
     }
+    p.set("sort", sort); p.set("dir", dir);
     return p;
   }
 
@@ -49,44 +57,89 @@
     form.querySelectorAll('input[name="level"]:checked').forEach(cb => p.append("level", cb.value));
     if (f.range.value !== "7d") p.set("range", f.range.value);
     if (f.range.value === "custom") { if (f.since.value) p.set("since", f.since.value); if (f.until.value) p.set("until", f.until.value); }
-    if (f.sort.value !== "priority") p.set("sort", f.sort.value);
-    if (offset) p.set("offset", offset);
+    if (sort !== "priority" || dir !== "desc") { p.set("sort", sort); p.set("dir", dir); }
     return p;
   }
 
-  // ------------------------------------------------------------------ table
-  async function load() {
-    const p = filterParams();
-    p.set("sort", form.elements.sort.value);
-    p.set("limit", PAGE); p.set("offset", offset);
-    history.replaceState(null, "", "?" + urlParams().toString());
-    document.getElementById("export-csv").href = "/api/v1/events/export.csv?" + filterParams().toString();
-    rowsEl.innerHTML = `<tr><td colspan="7" class="muted">Loading…</td></tr>`;
-    try {
-      const data = await ELS.api("/api/v1/events?" + p.toString());
-      total = data.total; items = data.items;
-      render();
-    } catch (err) {
-      rowsEl.innerHTML = `<tr><td colspan="7" class="muted">Could not load logs: ${esc(err.message)}</td></tr>`;
-    }
+  // ------------------------------------------------------------- sort heads
+  const heads = document.querySelectorAll(".th-sort");
+  function showSort() {
+    heads.forEach(b => {
+      const on = b.dataset.sort === sort;
+      b.closest("th").setAttribute("aria-sort", on ? (dir === "asc" ? "ascending" : "descending") : "none");
+      b.classList.toggle("active", on);
+      b.querySelector(".sort-arrow").textContent = on ? (dir === "asc" ? "▲" : "▼") : "↕";
+    });
   }
+  heads.forEach(b => b.addEventListener("click", () => {
+    const key = b.dataset.sort;
+    if (key === sort) dir = dir === "asc" ? "desc" : "asc";
+    else { sort = key; dir = FIRST_DIR[key]; }
+    showSort(); reload();
+  }));
 
-  function render() {
-    document.getElementById("result-count").textContent =
-      total ? `${total.toLocaleString()} event${total === 1 ? "" : "s"}` : "No events match these filters";
-    const page = Math.floor(offset / PAGE) + 1, pages = Math.max(1, Math.ceil(total / PAGE));
-    document.getElementById("page-info").textContent = `Page ${page} of ${pages}`;
-    document.getElementById("prev").disabled = offset === 0;
-    document.getElementById("next").disabled = offset + PAGE >= total;
-    rowsEl.innerHTML = items.map((e, i) => `
+  // ------------------------------------------------------------------ table
+  function rowHtml(e, i) {
+    return `
       <tr class="log-row lv-${e.level.toLowerCase()}" data-i="${i}" tabindex="0">
         <td><span class="pill pill-${e.level.toLowerCase()}">${e.level}</span></td>
         <td class="nowrap"><time data-utc="${e.timestamp}" data-format="seconds"></time></td>
         <td class="nowrap">${esc(e.hostname)}</td><td>${e.category}</td>
         <td class="clip-sm">${esc(e.source)}</td><td class="mono">${esc(e.code || "-")}</td>
-        <td class="clip">${esc((e.description || "").replace(/\s+/g, " ").slice(0, 220))}</td></tr>`).join("")
-      || `<tr><td colspan="7" class="muted center">No events. Try a longer time range or fewer filters.</td></tr>`;
-    ELS.localizeTimes(rowsEl);
+        <td class="clip">${esc((e.description || "").replace(/\s+/g, " ").slice(0, 220))}</td></tr>`;
+  }
+
+  function status() {
+    document.getElementById("result-count").textContent = total
+      ? `${total.toLocaleString()} event${total === 1 ? "" : "s"}` : "No events match these filters";
+    moreEl.textContent = !total ? "" : items.length < total
+      ? `Showing ${items.length.toLocaleString()} of ${total.toLocaleString()} - scroll down for more`
+      : `All ${total.toLocaleString()} events shown`;
+  }
+
+  async function reload() {                    // filters or sort changed: start from the top
+    run++; items = []; total = 0; loading = false;
+    history.replaceState(null, "", "?" + urlParams().toString());
+    document.getElementById("export-csv").href = "/api/v1/events/export.csv?" + filterParams().toString();
+    rowsEl.innerHTML = `<tr><td colspan="7" class="muted">Loading…</td></tr>`;
+    moreEl.textContent = "";
+    await loadMore(true);
+  }
+
+  async function loadMore(first = false) {
+    if (loading || (!first && items.length >= total)) return;
+    loading = true;
+    const mine = run, p = filterParams();
+    p.set("limit", CHUNK); p.set("offset", items.length);
+    if (!first) moreEl.textContent = "Loading more…";
+    try {
+      const data = await ELS.api("/api/v1/events?" + p.toString());
+      if (mine !== run) return;                // a newer filter/sort replaced this request
+      total = data.total;
+      const start = items.length;
+      items = items.concat(data.items);
+      if (first) rowsEl.innerHTML = "";
+      rowsEl.insertAdjacentHTML("beforeend", data.items.map((e, i) => rowHtml(e, start + i)).join(""));
+      if (!items.length)
+        rowsEl.innerHTML = `<tr><td colspan="7" class="muted center">No events. Try a longer time range or fewer filters.</td></tr>`;
+      ELS.localizeTimes(rowsEl);
+      status();
+    } catch (err) {
+      if (mine !== run) return;
+      if (first) rowsEl.innerHTML = `<tr><td colspan="7" class="muted">Could not load logs: ${esc(err.message)}</td></tr>`;
+      else moreEl.textContent = `Could not load more: ${err.message}`;
+    } finally {
+      if (mine === run) loading = false;
+    }
+    if (mine === run) fillScreen();
+  }
+
+  // keep loading while the end of the list is near the screen (scrolling or a tall window)
+  const watcher = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) loadMore(); },
+                                           { rootMargin: "0px 0px 600px 0px" });
+  watcher.observe(moreEl);
+  function fillScreen() {
+    if (items.length < total && moreEl.getBoundingClientRect().top < innerHeight + 600) loadMore();
   }
 
   // ---------------------------------------------------------- details panel
@@ -159,16 +212,16 @@
   form.addEventListener("input", e => {
     if (e.target.name === "range") toggleCustom();
     clearTimeout(typing);
-    typing = setTimeout(() => { offset = 0; load(); }, e.target.type === "search" ? 350 : 0);
+    typing = setTimeout(reload, e.target.type === "search" ? 350 : 0);
   });
   form.addEventListener("submit", e => e.preventDefault());
   document.getElementById("clear-filters").addEventListener("click", () => {
-    form.reset(); form.elements.range.value = "7d"; toggleCustom(); offset = 0; load();
+    form.reset(); form.elements.range.value = "7d"; toggleCustom();
+    sort = "priority"; dir = "desc"; showSort(); reload();
   });
-  document.getElementById("prev").addEventListener("click", () => { offset = Math.max(0, offset - PAGE); load(); });
-  document.getElementById("next").addEventListener("click", () => { offset += PAGE; load(); });
 
   const eventId = readUrl();
-  load();
+  showSort();
+  reload();
   if (eventId) openEvent(eventId);
 })();

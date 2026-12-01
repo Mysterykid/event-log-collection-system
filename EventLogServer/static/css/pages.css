@@ -57,7 +57,7 @@ table.compact td, table.compact th { padding: .4em .5em; }
 
 /* ------------------------------------------------------------ log explorer */
 .log-filters { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .75rem; }
-.log-filters .f-search { flex: 1 1 260px; width: auto; }
+.log-filters .f-search { flex: 1 1 200px; min-width: 180px; width: auto; }
 .log-filters select { width: auto; }
 .custom-range { display: inline-flex; gap: .4rem; }
 .custom-range input { width: auto; }
@@ -75,6 +75,12 @@ table.compact td, table.compact th { padding: .4em .5em; }
 .result-bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .4rem 0; flex-wrap: wrap; }
 .pager { display: inline-flex; align-items: center; gap: .5rem; }
 .log-table td { font-size: .9rem; }
+.th-sort { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: .3rem; font: inherit; color: inherit; white-space: nowrap; }
+.th-sort:hover, .th-sort.active { color: var(--primary, #2563eb); }
+.th-sort:focus-visible { outline: 2px solid var(--primary, #2563eb); outline-offset: 2px; border-radius: 3px; }
+.sort-arrow { font-size: .7rem; opacity: .45; }
+.th-sort.active .sort-arrow { opacity: 1; }
+.load-more { text-align: center; padding: .9rem 0 .2rem; min-height: 1.5rem; }
 .log-row { cursor: pointer; }
 .log-row:focus { outline: 2px solid var(--primary); outline-offset: -2px; }
 .log-row.lv-critical td:first-child { box-shadow: inset 3px 0 0 var(--c-critical); }
@@ -161,7 +167,7 @@ label.check input { width: 1rem; height: 1rem; margin: 0; accent-color: var(--pr
 .meter i { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--muted); border-radius: 1px; }
 .admin-table td { vertical-align: top; }
 .row-actions .inline-form { display: inline-block; margin-left: .25rem; }
-.settings-grid { align-items: start; }
+.settings-grid { align-items: stretch; }
 .settings-grid .card + form, .test-form { margin-top: .9rem; padding-top: .9rem; border-top: 1px solid var(--border); }
 .grid.tight { gap: .75rem; }
 .radio-row { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: 1fr; gap: .4rem; }

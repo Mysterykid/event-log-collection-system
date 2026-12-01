@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any, Optional
 
 from fastapi import Request
@@ -50,7 +51,16 @@ def duration(seconds: int) -> str:
 
 templates.env.filters["iso"] = iso_utc
 templates.env.filters["duration"] = duration
+def _asset_version() -> str:
+    """Version string added to CSS/JS links (?v=...). It includes the newest file
+    time under static/, so browsers fetch the new files after any change."""
+    static = Path(__file__).resolve().parent.parent / "static"
+    newest = max((f.stat().st_mtime for f in static.rglob("*") if f.is_file()), default=0)
+    return f"{__version__}.{int(newest)}"
+
+
 templates.env.globals["app_version"] = __version__
+templates.env.globals["asset_version"] = _asset_version()
 
 
 def flash(request: Request, message: str, kind: str = "info") -> None:

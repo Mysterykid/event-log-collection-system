@@ -305,17 +305,12 @@ def _save_settings(section: str, request: Request, form: dict, db: Session):
     try:
         if section == "ai":
             provider = form.get("ai_provider", "none")
-            if provider not in ("none", "ollama", "claude"):
-                raise ValueError("Choose an AI provider.")
-            url = form.get("ollama_url", "").strip()
-            if url and not re.match(r"^https?://[^\s/]+(:\d+)?/?$", url):
-                raise ValueError("Ollama address must look like http://127.0.0.1:11434")
-            for key in ("ollama_model", "claude_model"):
-                if form.get(key, "").strip() and not NAME_RE.match(form[key].strip()):
-                    raise ValueError("Model names may only use letters, numbers and . : / - _")
-            changes = {"ai_provider": provider, "ollama_url": url.rstrip("/") or store.DEFAULTS["ollama_url"][0],
-                       "ollama_model": form.get("ollama_model", "").strip() or store.DEFAULTS["ollama_model"][0],
-                       "claude_model": form.get("claude_model", "").strip() or store.DEFAULTS["claude_model"][0]}
+            if provider not in ("none", "claude"):
+                raise ValueError("Choose whether to use the AI API.")
+            model = form.get("claude_model", "").strip()
+            if model and not NAME_RE.match(model):
+                raise ValueError("Model names may only use letters, numbers and . : / - _")
+            changes = {"ai_provider": provider, "claude_model": model or store.DEFAULTS["claude_model"][0]}
             key = _secret(db, "claude_api_key", form)
             if key is not None:
                 changes["claude_api_key"] = key

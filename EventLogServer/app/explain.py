@@ -1,7 +1,7 @@
 """'Possible cause / possible solution' for one event.
 
 Order: 1) built-in knowledge base  2) cached AI answer  3) ask the AI the
-admin configured (local Ollama, e.g. Qwen, or Claude) and cache the answer
+admin configured (Claude API) and cache the answer
 4) general guidance for the log category.
 The AI only receives the event's source, code, level, category and message
 (trimmed) - never device names, IPs or the owner's identity.
@@ -13,8 +13,6 @@ import hashlib
 import json
 import logging
 import re
-import urllib.error
-import urllib.request
 from typing import Dict, List
 
 from sqlalchemy.orm import Session
@@ -77,26 +75,6 @@ def _clean(data: dict) -> Dict:
 
 
 # ------------------------------------------------------------ AI providers
-def ask_ollama(db: Session, text: str) -> Dict:
-    url = store.get(db, "ollama_url").rstrip("/") + "/api/chat"
-    body = {"model": store.get(db, "ollama_model"), "stream": False, "format": SCHEMA,
-            "options": {"temperature": 0.2},
-            "messages": [{"role": "system", "content": SYSTEM_PROMPT},
-                         {"role": "user", "content": text}]}
-    req = urllib.request.Request(url, data=json.dumps(body).encode(), method="POST",
-                                 headers={"Content-Type": "application/json"})
-    try:
-        with urllib.request.urlopen(req, timeout=AI_TIMEOUT) as resp:
-            reply = json.loads(resp.read())
-        return _clean(json.loads(reply["message"]["content"]))
-    except urllib.error.HTTPError as exc:
-        raise AIError(f"Ollama returned HTTP {exc.code}: {exc.read()[:200].decode(errors='replace')}")
-    except (urllib.error.URLError, TimeoutError) as exc:
-        raise AIError(f"Cannot reach Ollama at {url}: {getattr(exc, 'reason', exc)}")
-    except (KeyError, ValueError) as exc:
-        raise AIError(f"Unexpected answer from Ollama: {exc}")
-
-
 def ask_claude(db: Session, text: str) -> Dict:
     try:
         import anthropic
@@ -131,11 +109,11 @@ def ask_claude(db: Session, text: str) -> Dict:
         raise AIError("Claude returned an answer that is not valid JSON")
 
 
-PROVIDERS = {"ollama": ask_ollama, "claude": ask_claude}
+PROVIDERS = {"claude": ask_claude}
 
 
 def model_name(db: Session, provider: str) -> str:
-    return store.get(db, "ollama_model" if provider == "ollama" else "claude_model")
+    return store.get(db, "claude_model")
 
 
 def test_provider(db: Session) -> str:

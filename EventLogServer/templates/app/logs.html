@@ -24,11 +24,6 @@
       <input type="datetime-local" name="since" aria-label="From">
       <input type="datetime-local" name="until" aria-label="To">
     </span>
-    <select name="sort" aria-label="Sort">
-      <option value="priority">Priority first</option>
-      <option value="newest">Newest first</option>
-      <option value="oldest">Oldest first</option>
-    </select>
     <div class="level-toggles" role="group" aria-label="Priorities">
       {% for lvl in ["Critical", "Error", "Warning", "Information"] %}
       <label class="lvl-toggle lvl-{{ lvl | lower }}"><input type="checkbox" name="level" value="{{ lvl }}"><span>{{ lvl }}</span></label>
@@ -39,13 +34,16 @@
   {% if not agents %}<p class="muted">No connected devices yet. <a href="/devices">Add a device</a> to start collecting logs.</p>{% endif %}
 
   <div class="result-bar"><span id="result-count" class="muted">Loading…</span>
-    <span class="pager"><button type="button" class="btn btn-sm btn-outline" id="prev">&larr; Prev</button>
-      <span id="page-info" class="muted small"></span>
-      <button type="button" class="btn btn-sm btn-outline" id="next">Next &rarr;</button></span></div>
+    <span class="muted small">Click a column title to sort</span></div>
   <div class="table-wrap"><table class="log-table">
-    <thead><tr><th>Priority</th><th>Time</th><th>Device</th><th>Log</th><th>Source</th><th>Event ID</th><th>Message</th></tr></thead>
+    <thead><tr>
+      {% for key, label in [("priority","Priority"),("time","Time"),("device","Device"),("category","Log"),("source","Source"),("code","Event ID")] %}
+      <th aria-sort="none"><button type="button" class="th-sort" data-sort="{{ key }}">{{ label }}<span class="sort-arrow" aria-hidden="true"></span></button></th>
+      {% endfor %}
+      <th>Message</th></tr></thead>
     <tbody id="log-rows"></tbody>
   </table></div>
+  <div id="more" class="load-more muted small" aria-live="polite"></div>
 </div>
 
 {# ---------------------------------------------------------- details panel #}
@@ -58,4 +56,4 @@
   <div class="drawer-body" id="drawer-body"></div>
 </aside>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', path='js/logs.js') }}?v={{ app_version }}"></script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/logs.js') }}?v={{ asset_version }}"></script>{% endblock %}

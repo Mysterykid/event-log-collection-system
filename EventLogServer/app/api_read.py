@@ -25,6 +25,29 @@ router = APIRouter(prefix="/api/v1", tags=["dashboard"])
 
 LEVEL_ORDER = case({"Critical": 0, "Error": 1, "Warning": 2}, value=Event.level, else_=3)
 
+# Log Explorer column sorting: ?sort=<column>&dir=asc|desc
+SORT_PATTERN = "^(priority|time|device|category|source|code|newest|oldest)$"
+SORT_COLUMNS = {"priority": LEVEL_ORDER, "time": Event.timestamp, "device": Agent.name,
+                "category": Event.category, "source": Event.source, "code": Event.code}
+
+
+def event_order(sort: str = "priority", dir: str = "desc") -> tuple:
+    """ORDER BY for the chosen column. 'desc' on priority means Critical first.
+    Ties are broken by time (newest first) so the order is stable between pages."""
+    if sort in ("newest", "oldest"):                        # older links / bookmarks
+        sort, dir = "time", "desc" if sort == "newest" else "asc"
+    col = SORT_COLUMNS[sort]
+    if sort == "priority":                                  # LEVEL_ORDER is 0 for Critical
+        return (LEVEL_ORDER.asc() if dir == "desc" else LEVEL_ORDER.desc(),
+                Event.timestamp.desc(), Event.id.desc())
+    if sort == "code":
+        # events without an ID go last; numeric IDs sort as numbers (41 before 1000)
+        blank = case((func.coalesce(Event.code, "") == "", 1), else_=0)
+        keys = (func.length(Event.code), Event.code)
+        return (blank, *(k.desc() if dir == "desc" else k.asc() for k in keys),
+                Event.timestamp.desc(), Event.id.desc())
+    return (col.desc() if dir == "desc" else col.asc(), Event.timestamp.desc(), Event.id.desc())
+
 
 def utc(dt: Optional[datetime]) -> Optional[datetime]:
     """Database times are naive UTC; mark them as UTC so clients convert to local time."""
@@ -93,16 +116,14 @@ def list_events(agent_id: Optional[str] = None,
                 category: Optional[List[str]] = Query(default=None),
                 since: Optional[datetime] = None, until: Optional[datetime] = None,
                 q: Optional[str] = Query(default=None, max_length=200),
-                sort: str = Query(default="priority", pattern="^(priority|newest|oldest)$"),
+                sort: str = Query(default="priority", pattern=SORT_PATTERN),
+                dir: str = Query(default="desc", pattern="^(asc|desc)$"),
                 limit: int = Query(default=100, ge=1, le=1000), offset: int = Query(default=0, ge=0),
                 db: Session = Depends(get_db), user: User = Depends(api_owner)):
-    """Events, Critical first then Error, Warning, Information (newest first in each)."""
+    """Events sorted by any column (default: Critical first, newest first within a priority)."""
     stmt = filtered_events(user.id, agent_id, level, category, since, until, q)
     total = db.scalar(select(func.count()).select_from(stmt.subquery()))
-    order = {"priority": (LEVEL_ORDER, Event.timestamp.desc()),
-             "newest": (Event.timestamp.desc(),),
-             "oldest": (Event.timestamp.asc(),)}[sort]
-    rows = db.execute(stmt.order_by(*order).limit(limit).offset(offset)).all()
+    rows = db.execute(stmt.order_by(*event_order(sort, dir)).limit(limit).offset(offset)).all()
     items = [EventOut(id=e.id, agent_id=e.agent_id, hostname=host, timestamp=utc(e.timestamp),
                       level=e.level, category=e.category, source=e.source, code=e.code,
                       description=e.description, log_name=e.log_name, record_id=e.record_id,
@@ -140,10 +161,12 @@ def export_csv(agent_id: Optional[str] = None,
                category: Optional[List[str]] = Query(default=None),
                since: Optional[datetime] = None, until: Optional[datetime] = None,
                q: Optional[str] = Query(default=None, max_length=200),
+               sort: str = Query(default="priority", pattern=SORT_PATTERN),
+               dir: str = Query(default="desc", pattern="^(asc|desc)$"),
                db: Session = Depends(get_db), user: User = Depends(api_owner)):
-    """The filtered events as a CSV file (Critical first), at most 50,000 rows."""
+    """The filtered events as a CSV file, in the same order as the table, at most 50,000 rows."""
     stmt = filtered_events(user.id, agent_id, level, category, since, until, q)
-    rows = db.execute(stmt.order_by(LEVEL_ORDER, Event.timestamp.desc()).limit(CSV_MAX_ROWS)).all()
+    rows = db.execute(stmt.order_by(*event_order(sort, dir)).limit(CSV_MAX_ROWS)).all()
 
     def generate():
         buf = io.StringIO()

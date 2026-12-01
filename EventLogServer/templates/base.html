@@ -6,12 +6,12 @@
   <meta name="csrf-token" content="{{ csrf }}">
   <title>{% block title %}{{ title or "Event Log Collection System" }}{% endblock %} · EventLog</title>
   <link rel="icon" href="{{ url_for('static', path='img/logo.svg') }}" type="image/svg+xml">
-  <link rel="stylesheet" href="{{ url_for('static', path='css/app.css') }}?v={{ app_version }}">
-  <link rel="stylesheet" href="{{ url_for('static', path='css/pages.css') }}?v={{ app_version }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/app.css') }}?v={{ asset_version }}">
+  <link rel="stylesheet" href="{{ url_for('static', path='css/pages.css') }}?v={{ asset_version }}">
 </head>
 <body class="{% block body_class %}{% endblock %}">
 {% block body %}{% endblock %}
-<script src="{{ url_for('static', path='js/app.js') }}?v={{ app_version }}"></script>
+<script src="{{ url_for('static', path='js/app.js') }}?v={{ asset_version }}"></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>

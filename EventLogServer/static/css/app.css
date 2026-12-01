@@ -135,6 +135,7 @@ label.invalid input { border-color: var(--critical); }
   box-shadow: var(--shadow); padding: 1.25rem;
 }
 .card + .card { margin-top: 1rem; }
+.grid > .card { margin-top: 0; }   /* boxes side by side line up; the grid gap spaces them */
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .9rem; }
 .card-head h2, .card-head h3 { margin: 0; font-size: 1.05rem; }
 .grid { display: grid; gap: 1rem; }
