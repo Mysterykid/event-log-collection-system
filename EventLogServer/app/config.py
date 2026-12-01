@@ -53,6 +53,8 @@ PUBLIC_URL = os.environ.get("ELS_PUBLIC_URL", "http://127.0.0.1:8000").rstrip("/
 TOKEN_VALID_HOURS = 48          # unused enrollment tokens are deleted after this
 PENDING_DEVICE_DAYS = 7         # devices that never connected are removed after this
 REQUEST_LOG_DAYS = 7            # traffic-monitor history kept
+# background housekeeping thread (turn off only for tests / extra workers)
+RUN_JOBS = os.environ.get("ELS_RUN_JOBS", "1") == "1"
 
 MAX_BATCH_EVENTS = int(os.environ.get("ELS_MAX_BATCH_EVENTS", "1000"))
 MAX_BODY_BYTES = int(os.environ.get("ELS_MAX_BODY_BYTES", str(10 * 1024 * 1024)))  # after unzip

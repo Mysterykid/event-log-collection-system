@@ -492,6 +492,14 @@ class Uploader:
         hb["queue_length"] = spool.count()
         resp = client.heartbeat(hb)
         s.interval = int(resp.get("upload_interval", s.interval))
+        new_key = resp.get("new_api_key")
+        if new_key and new_key != s.api_key and new_key.startswith("AK"):
+            # the owner rotated the key on the website: switch to it now (the
+            # server drops the old key as soon as this one is used)
+            with self._lock:
+                s.api_key = new_key
+                s.save()
+            log.info("API key rotated by the server - new key saved")
         spool.prune()
         self._set(last_heartbeat=datetime.now(), queued=spool.count())
 

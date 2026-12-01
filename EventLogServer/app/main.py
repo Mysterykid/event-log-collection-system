@@ -23,6 +23,8 @@ from .api_agents import router as agent_router
 from .api_read import router as read_router
 from .db import SessionLocal, init_db
 from .gzip_request import GzipRequestMiddleware
+from .jobs import JobRunner
+from .pages_devices import router as devices_router
 from .pages_public import router as public_router
 from .pages_soon import router as soon_router
 from .security import LoginRequired, session_user
@@ -38,7 +40,12 @@ async def lifespan(_app: FastAPI):
     init_db()
     if config.SECRET_KEY_FROM_FILE:
         log.warning("ELS_SECRET_KEY is not set - using data/secret.key (fine for development).")
+    jobs = JobRunner()
+    if config.RUN_JOBS:
+        jobs.start()
     yield
+    if config.RUN_JOBS:
+        jobs.stop()
 
 
 app = FastAPI(title="Event Log Collection Server", version=__version__, lifespan=lifespan)
@@ -51,6 +58,7 @@ app.mount("/static", StaticFiles(directory=str(config.BASE_DIR / "static")), nam
 app.include_router(agent_router)
 app.include_router(read_router)
 app.include_router(public_router)
+app.include_router(devices_router)
 app.include_router(soon_router)
 
 

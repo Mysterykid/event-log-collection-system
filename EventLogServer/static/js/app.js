@@ -91,6 +91,22 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 
+  // table rows with data-href open that page (links inside still work normally)
+  document.addEventListener("click", e => {
+    const row = e.target.closest("tr[data-href]");
+    if (row && !e.target.closest("a, button, input, select")) window.location = row.dataset.href;
+  });
+
+  // <b data-countdown="ISO time"> shows the time left, e.g. "47 h 12 min"
+  const countdowns = document.querySelectorAll("[data-countdown]");
+  const tick = () => countdowns.forEach(el => {
+    const ms = new Date(el.dataset.countdown) - Date.now();
+    if (ms <= 0) { el.textContent = "expired"; return; }
+    const m = Math.floor(ms / 60000), h = Math.floor(m / 60);
+    el.textContent = h ? `${h} h ${m % 60} min` : `${m} min ${Math.floor(ms / 1000) % 60} s`;
+  });
+  if (countdowns.length) { tick(); setInterval(tick, 1000); }
+
   // <form data-confirm="Are you sure?"> asks before submitting
   document.addEventListener("submit", e => {
     const msg = e.target.dataset.confirm;

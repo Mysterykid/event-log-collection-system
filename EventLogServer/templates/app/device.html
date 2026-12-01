@@ -1,0 +1,204 @@
+{% extends "app/_layout.html" %}
+{% from "_macros.html" import icon %}
+{% block page_title %}<a class="crumb" href="/devices">Devices</a> <span class="muted">/</span> {{ a.name }}{% endblock %}
+{% block content %}
+{% set win = a.platform == "Windows" %}
+
+<div class="device-head card">
+  <div class="device-title">
+    <span class="os-badge os-{{ a.platform | lower }}">{{ a.platform }}</span>
+    <div>
+      <h2>{{ a.name }} <span class="pill pill-{{ state.css }}">{{ state.label }}</span></h2>
+      <div class="mono muted">{{ a.id }} &middot; key <span title="Key pointer - identifies the API key, not secret">{{ a.key_pointer }}_&bull;&bull;&bull;&bull;</span></div>
+    </div>
+  </div>
+  {% if a.status == "active" %}
+  <a class="btn btn-outline" href="/logs?agent_id={{ a.id }}">{{ icon("list") }} View logs</a>
+  {% endif %}
+</div>
+
+{# ------------------------------------------------------------ token / setup #}
+{% if token %}
+<div class="card token-card">
+  <div class="card-head">
+    <h3>{{ icon("key") }} Enrollment token</h3>
+    <span class="muted small">Expires in <b data-countdown="{{ a.token_expires_at | iso }}"></b> &middot; works once</span>
+  </div>
+  <div class="token-row">
+    <span class="pw-wrap token-field">
+      <input type="password" id="token-value" value="{{ token }}" readonly class="mono" aria-label="Enrollment token">
+      <button type="button" class="pw-toggle" aria-label="Show token">Show</button>
+    </span>
+    <button type="button" class="btn btn-outline" data-copy data-copy-from="#token-value">Copy token</button>
+  </div>
+  <p class="muted small">You can come back to this page to see the token again at any time while it is valid.
+    {% if remove_at %}If the device does not connect, it is removed automatically after {{ pending_days }} days.{% endif %}</p>
+
+  {% if a.status == "active" %}
+  <p class="small"><span class="pill pill-info">Re-install</span> This device is already connected. Use this token only
+    to re-install the agent; the device keeps its ID and logs, and gets a new key.</p>
+  {% endif %}
+  <h3 class="mt">Connect the {{ a.platform }} device</h3>
+  <ol class="setup-steps">
+    {% if win %}
+    <li>Copy the <b>EventLogAgent</b> folder to the PC and double-click <code>run_windows.bat</code>
+      (it asks for administrator rights).</li>
+    {% else %}
+    <li>Copy the <b>EventLogAgent</b> folder to the device and run <code>./run_linux.sh</code>
+      (it asks for root rights).</li>
+    {% endif %}
+    <li>Open the <b>Cloud</b> tab. Server URL:
+      <span class="copy-inline"><code id="srv-url">{{ server_url }}</code>
+      <button type="button" class="btn btn-sm btn-ghost" data-copy data-copy-from="#srv-url">Copy</button></span></li>
+    <li>Paste the enrollment token and click <b>Register this device</b>. This page turns <b>Online</b> within a minute.</li>
+  </ol>
+  <details class="cli">
+    <summary>Or use the command line</summary>
+    <pre class="code" id="cli-cmd">{% if win %}python main.py --register {{ server_url }} {{ token }}{% else %}sudo python3 main.py --register {{ server_url }} {{ token }}{% endif %}</pre>
+    <button type="button" class="btn btn-sm btn-outline" data-copy data-copy-from="#cli-cmd">Copy command</button>
+    <span class="muted small">Then start the agent normally, or with <code>--headless</code> on servers without a screen.</span>
+  </details>
+  <form method="post" action="/devices/{{ a.id }}/token/cancel" class="inline-form" data-confirm="Cancel this enrollment token? It will stop working.">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <button class="btn btn-sm btn-ghost" type="submit">Cancel token</button>
+  </form>
+</div>
+{% elif a.status != "active" %}
+<div class="card token-card expired">
+  <h3>{{ icon("alert") }} Pending: token expired</h3>
+  <p>The enrollment token was not used within {{ valid_hours }} hours, so it was deleted for safety.
+    Generate a new one to connect this device.
+    {% if remove_at %}<br><span class="muted small">This device is removed automatically on
+      <time data-utc="{{ remove_at | iso }}"></time> if it never connects.</span>{% endif %}</p>
+  <form method="post" action="/devices/{{ a.id }}/token">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <button class="btn btn-primary" type="submit">Generate new token</button>
+  </form>
+</div>
+{% endif %}
+
+{% if a.status == "active" %}
+{# ----------------------------------------------------------------- status #}
+<div class="grid grid-4 info-tiles">
+  <div class="tile"><span class="tile-label">Last seen</span>
+    <span class="tile-value">{% if a.last_seen %}<time data-utc="{{ a.last_seen | iso }}" data-format="ago"></time>{% else %}never{% endif %}</span></div>
+  <div class="tile"><span class="tile-label">Events received</span><span class="tile-value">{{ "{:,}".format(a.events_received) }}</span></div>
+  <div class="tile"><span class="tile-label">Waiting on device</span><span class="tile-value">{{ a.queue_length }}</span></div>
+  <div class="tile"><span class="tile-label">Agent</span><span class="tile-value">v{{ a.agent_version or "?" }} {% if a.is_admin %}<span class="pill pill-ok">admin</span>{% else %}<span class="pill pill-warning" title="Without admin rights the Security log cannot be read">not admin</span>{% endif %}</span></div>
+</div>
+
+{# ------------------------------------------------------------ log summary #}
+<div class="grid grid-2 mt">
+  <div class="card">
+    <div class="card-head"><h3>Log summary</h3><a class="small" href="/logs?agent_id={{ a.id }}">Open in Log Explorer &rarr;</a></div>
+    <table class="summary-table">
+      <thead><tr><th>Priority</th><th>Last 24 h</th><th>Last 7 days</th></tr></thead>
+      <tbody>
+      {% for lvl in ["Critical", "Error", "Warning", "Information"] %}
+        <tr><td><span class="pill pill-{{ lvl | lower }}">{{ lvl }}</span></td>
+            <td>{{ counts_24h[lvl] }}</td><td>{{ counts_7d[lvl] }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="card">
+    <div class="card-head"><h3>Latest critical &amp; error events</h3></div>
+    {% if latest %}
+    <ul class="event-list">
+      {% for e in latest %}
+      <li><span class="pill pill-{{ e.level | lower }}">{{ e.level }}</span>
+        <span class="ev-main"><b>{{ e.source }}</b>{% if e.code %} &middot; {{ e.code }}{% endif %}
+          <span class="muted ev-desc">{{ e.description[:140] }}</span></span>
+        <time class="muted small" data-utc="{{ e.timestamp | iso }}" data-format="ago"></time></li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="muted">No critical or error events. </p>{% endif %}
+  </div>
+</div>
+
+{# ------------------------------------------------------------ system info #}
+<div class="card mt">
+  <div class="card-head"><h3>{{ icon("monitor") }} System information</h3>
+    {% if system["Collected at"] %}<span class="muted small">reported by the agent at {{ system["Collected at"] }}</span>{% endif %}</div>
+  {% if system %}
+  <dl class="kv">
+    {% for k, v in system.items() if k != "Collected at" %}<dt>{{ k }}</dt><dd>{{ v or "-" }}</dd>{% endfor %}
+    <dt>Public IP (seen by server)</dt><dd class="mono">{{ a.public_ip or "-" }}</dd>
+  </dl>
+  {% else %}<p class="muted">The agent sends full system information within 30 minutes of connecting.</p>{% endif %}
+</div>
+
+<div class="card mt">
+  <div class="card-head"><h3>{{ icon("wave") }} Network adapters</h3></div>
+  {% if adapters %}
+  <div class="table-wrap"><table>
+    <thead><tr><th>Adapter</th><th>Status</th><th>MAC address</th><th>IPv4</th><th>Gateway</th><th>DNS</th><th>DHCP</th></tr></thead>
+    <tbody>
+    {% for n in adapters %}
+      <tr><td><b>{{ n.name }}</b><div class="muted small">{{ n.description }}</div></td>
+          <td>{{ n.status or "-" }}{% if n.speed %}<div class="muted small">{{ n.speed }}</div>{% endif %}</td>
+          <td class="mono">{{ n.mac or "-" }}</td>
+          <td class="mono">{{ (n.ipv4 or []) | join(", ") or "-" }}</td>
+          <td class="mono">{{ (n.gateway or []) | join(", ") or "-" }}</td>
+          <td class="mono">{{ (n.dns or []) | join(", ") or "-" }}</td>
+          <td>{{ n.dhcp or "-" }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  {% else %}
+  <dl class="kv"><dt>IP address</dt><dd class="mono">{{ a.ip_address or "-" }}</dd><dt>MAC address</dt><dd class="mono">{{ a.mac_address or "-" }}</dd></dl>
+  {% endif %}
+</div>
+
+{% if disks %}
+<div class="card mt">
+  <div class="card-head"><h3>Disks</h3></div>
+  <div class="table-wrap"><table>
+    <thead><tr>{% for k in disks[0].keys() %}<th>{{ k }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for d in disks %}<tr>{% for v in d.values() %}<td>{{ v }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+{% endif %}
+{% endif %}
+
+{# ----------------------------------------------------------------- manage #}
+<div class="card mt">
+  <div class="card-head"><h3>{{ icon("settings") }} Manage device</h3></div>
+  <div class="manage-grid">
+    <form method="post" action="/devices/{{ a.id }}/rename" class="manage-item">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <label class="strong" for="rn">Rename</label>
+      <div class="inline-row"><input id="rn" name="name" value="{{ a.name }}" maxlength="100" required>
+        <button class="btn btn-outline" type="submit">Save</button></div>
+    </form>
+
+    {% if a.status == "active" %}
+    <form method="post" action="/devices/{{ a.id }}/rotate" class="manage-item"
+          data-confirm="Create a new API key for this device? The agent switches automatically at its next heartbeat.">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <span class="strong">Rotate API key</span>
+      <p class="muted small">Replace the device's secret key, e.g. if you think it leaked. No action needed on the device.</p>
+      {% if rotation_pending %}<p class="small"><span class="pill pill-warning">Waiting</span> New key is ready and will be picked up at the agent's next heartbeat.</p>{% endif %}
+      <button class="btn btn-outline" type="submit">Rotate key</button>
+    </form>
+    {% if not token %}
+    <form method="post" action="/devices/{{ a.id }}/token" class="manage-item"
+          data-confirm="Create a new enrollment token for this device? Use it to re-install the agent; the device keeps its ID and history.">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <span class="strong">Re-install agent</span>
+      <p class="muted small">Get a new enrollment token, e.g. after re-installing Windows/Linux. The device keeps its ID and logs.</p>
+      <button class="btn btn-outline" type="submit">Generate new token</button>
+    </form>
+    {% endif %}
+    {% endif %}
+
+    <form method="post" action="/devices/{{ a.id }}/remove" class="manage-item danger-zone"
+          data-confirm="Remove '{{ a.name }}'? All its logs and alerts are deleted. This cannot be undone.">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <span class="strong">Remove device</span>
+      <p class="muted small">Deletes the device with all its logs and alerts. Its key stops working.</p>
+      <button class="btn btn-danger" type="submit">Remove device</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

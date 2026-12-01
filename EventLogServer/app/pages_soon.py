@@ -13,7 +13,6 @@ router = APIRouter(include_in_schema=False)
 
 PLANNED = {
     "/overview": "Summary cards, events over time, top problem devices and latest critical events.",
-    "/devices": "Your devices, + Add device (Windows or Linux), enrollment tokens and setup steps.",
     "/logs": "All logs from all your devices with filters, possible cause / solution and CSV export.",
     "/alerts": "Critical and Error alerts, acknowledge / resolve, Telegram and e-mail notifications.",
     "/reports": "Reports per period and device, print to PDF or download CSV.",

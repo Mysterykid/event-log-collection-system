@@ -1,0 +1,63 @@
+{% extends "app/_layout.html" %}
+{% from "_macros.html" import icon %}
+{% block top_actions %}<a class="btn btn-primary" href="/devices/add">+ Add device</a>{% endblock %}
+{% block content %}
+<div class="stat-row">
+  <a class="stat-chip {{ 'active' if not state }}" href="/devices">All <b>{{ total }}</b></a>
+  <a class="stat-chip {{ 'active' if state == 'online' }}" href="/devices?state=online"><span class="dot dot-online"></span>Online <b>{{ summary.online }}</b></a>
+  <a class="stat-chip {{ 'active' if state == 'offline' }}" href="/devices?state=offline"><span class="dot dot-offline"></span>Offline <b>{{ summary.offline }}</b></a>
+  <a class="stat-chip {{ 'active' if state == 'pending' }}" href="/devices?state=pending"><span class="dot dot-pending"></span>Pending <b>{{ summary.pending + summary.expired }}</b></a>
+  {% if summary.revoked %}<a class="stat-chip {{ 'active' if state == 'revoked' }}" href="/devices?state=revoked">Revoked <b>{{ summary.revoked }}</b></a>{% endif %}
+</div>
+
+{% if total == 0 %}
+<div class="card empty-state">
+  {{ icon("monitor", 44) }}
+  <h2>No devices yet</h2>
+  <p>Add your first Windows or Linux device. You will get an enrollment token to paste into the agent.</p>
+  <a class="btn btn-primary" href="/devices/add">+ Add device</a>
+</div>
+{% else %}
+<div class="card">
+  <form class="filters" method="get" action="/devices">
+    <input type="search" name="q" value="{{ q }}" placeholder="Search name, ID, hostname, IP or MAC" aria-label="Search">
+    <select name="platform" aria-label="Platform">
+      <option value="">All platforms</option>
+      <option {{ 'selected' if platform == 'Windows' }}>Windows</option>
+      <option {{ 'selected' if platform == 'Linux' }}>Linux</option>
+    </select>
+    <select name="state" aria-label="Status">
+      <option value="">Any status</option>
+      {% for v, l in [("online","Online"),("offline","Offline"),("pending","Pending"),("revoked","Revoked")] %}
+      <option value="{{ v }}" {{ 'selected' if state == v }}>{{ l }}</option>
+      {% endfor %}
+    </select>
+    <button class="btn btn-outline" type="submit">Filter</button>
+    {% if q or platform or state %}<a class="btn btn-ghost" href="/devices">Clear</a>{% endif %}
+  </form>
+  <div class="table-wrap">
+  <table class="device-table">
+    <thead><tr><th>Device</th><th>Platform</th><th>Status</th><th>Hostname / IP</th><th>Last seen</th><th title="Last 24 hours">Critical / Error (24 h)</th></tr></thead>
+    <tbody>
+    {% for i in items %}{% set a = i.a %}
+      <tr class="row-link" data-href="/devices/{{ a.id }}">
+        <td><a href="/devices/{{ a.id }}" class="strong">{{ a.name }}</a><div class="mono muted small">{{ a.id }}</div></td>
+        <td><span class="os os-{{ a.platform | lower }}">{{ a.platform }}</span></td>
+        <td><span class="pill pill-{{ i.state.css }}">{{ i.state.label }}</span></td>
+        <td>{% if a.hostname %}{{ a.hostname }}<div class="mono muted small">{{ a.ip_address or "-" }}</div>{% else %}<span class="muted">not connected yet</span>{% endif %}</td>
+        <td>{% if a.last_seen %}<time data-utc="{{ a.last_seen | iso }}" data-format="ago"></time>{% else %}<span class="muted">never</span>{% endif %}</td>
+        <td>
+          {% if i.crit %}<span class="pill pill-critical">{{ i.crit }} critical</span>{% endif %}
+          {% if i.err %}<span class="pill pill-error">{{ i.err }} error</span>{% endif %}
+          {% if not i.crit and not i.err %}<span class="muted">&ndash;</span>{% endif %}
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="6" class="muted center">No devices match the filter.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
