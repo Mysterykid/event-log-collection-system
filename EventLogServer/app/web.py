@@ -42,7 +42,14 @@ def iso_utc(dt: Optional[datetime]) -> str:
     return dt.replace(tzinfo=timezone.utc).isoformat() if dt else ""
 
 
+def duration(seconds: int) -> str:
+    seconds = int(seconds or 0)
+    d, h, m = seconds // 86400, seconds % 86400 // 3600, seconds % 3600 // 60
+    return f"{d} d {h} h" if d else f"{h} h {m} min" if h else f"{m} min"
+
+
 templates.env.filters["iso"] = iso_utc
+templates.env.filters["duration"] = duration
 templates.env.globals["app_version"] = __version__
 
 

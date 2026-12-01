@@ -7,6 +7,7 @@ Every hour:
   * delete events older than the retention period (admin setting)
   * delete traffic / login history older than 7 days
   * open an alert when a device goes offline, resolve it when it is back
+  * check server resources and attacks (sysmon.py) and alert the admins
 Every hour also:
   * delete resolved alerts older than the retention period, and old
     notification history
@@ -22,9 +23,10 @@ from typing import Callable, List, Tuple
 
 from sqlalchemy import delete, select, update
 
-from . import alerts, config, notify, store
+from . import alerts, config, notify, store, sysmon
 from .db import SessionLocal
-from .models import Agent, Event, LoginAttempt, NotificationLog, RequestLog, utcnow
+from .models import (Agent, Event, LoginAttempt, NotificationLog, RequestLog, SystemAlert,
+                     utcnow)
 
 log = logging.getLogger("uvicorn.error")
 
@@ -61,6 +63,8 @@ def purge_history(db) -> int:
     n += db.execute(delete(LoginAttempt).where(LoginAttempt.ts < cutoff)).rowcount
     n += db.execute(delete(NotificationLog).where(
         NotificationLog.sent_at < utcnow() - timedelta(days=config.NOTIFICATION_LOG_DAYS))).rowcount
+    n += db.execute(delete(SystemAlert).where(
+        SystemAlert.created_at < utcnow() - timedelta(days=config.NOTIFICATION_LOG_DAYS))).rowcount
     db.commit()
     return n
 
@@ -68,6 +72,12 @@ def purge_history(db) -> int:
 def offline_devices(db) -> int:
     ids = alerts.check_offline(db)
     notify.send_alerts(ids)
+    return len(ids)
+
+
+def system_checks(db) -> int:
+    ids = sysmon.check(db)
+    notify.send_system(ids)
     return len(ids)
 
 
@@ -80,6 +90,7 @@ JOBS: List[Tuple[Callable, int]] = [
     (expire_tokens, 60),
     (remove_stale_pending, 60),
     (offline_devices, 60),
+    (system_checks, 60),
     (purge_old_events, 3600),
     (purge_history, 3600),
     (purge_old_alerts, 3600),

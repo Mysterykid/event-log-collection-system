@@ -1,0 +1,69 @@
+{% extends "app/_layout.html" %}
+{% from "_macros.html" import icon %}
+{% block top_actions %}
+<button type="button" class="btn btn-outline" data-print>{{ icon("download") }} Save as PDF</button>
+<a class="btn btn-outline" id="csv-link" href="{{ action }}?{{ query }}{{ '&' if query }}format=csv">{{ icon("file") }} Download CSV</a>
+{% endblock %}
+{% block content %}
+<form class="card filters report-filters no-print" method="get" action="{{ action }}" id="report-form">
+  <input type="hidden" name="tz" value="0">
+  <div class="segmented" role="group" aria-label="Period">
+    {% for val, lab in [("24h", "Last 24 h"), ("7d", "7 days"), ("30d", "30 days"), ("custom", "Custom")] %}
+    <label class="seg"><input type="radio" name="preset" value="{{ val }}" {{ 'checked' if f.preset == val }}><span>{{ lab }}</span></label>
+    {% endfor %}
+  </div>
+  <span class="custom-range {{ 'hidden' if f.preset != 'custom' }}">
+    <input type="date" name="start" value="{{ f.start }}" aria-label="From"> &ndash;
+    <input type="date" name="end" value="{{ f.end }}" aria-label="To"></span>
+  {% if agents is not none %}
+  <select name="agent_id" aria-label="Device">
+    <option value="">All devices</option>
+    {% for a in agents %}<option value="{{ a.id }}" {{ 'selected' if f.agent_id == a.id }}>{{ a.name }}</option>{% endfor %}
+  </select>
+  {% endif %}
+  <button class="btn btn-primary" type="submit">Make report</button>
+</form>
+
+<article class="report card" id="report">
+  <header class="report-head">
+    <div>
+      <div class="eyebrow">EventLog &middot; Multi-Platform Event Log Collection System</div>
+      <h2>{{ rep.title }}</h2>
+      <p class="muted">{{ rep.subtitle }}</p>
+    </div>
+    <dl class="kv compact-kv report-meta">
+      <dt>From</dt><dd><time data-utc="{{ rep.since | iso }}"></time></dd>
+      <dt>To</dt><dd><time data-utc="{{ rep.until | iso }}"></time></dd>
+      <dt>Prepared for</dt><dd>{{ user.full_name or user.username }}</dd>
+      <dt>Generated</dt><dd><time data-utc="{{ now | iso }}"></time></dd>
+    </dl>
+  </header>
+
+  <div class="report-kpis">
+    {% for label, value, css in rep.kpis %}
+    <div class="rk {{ 'rk-' ~ css if css }}"><span class="tile-label">{{ label }}</span><b>{{ value }}</b></div>
+    {% endfor %}
+  </div>
+
+  {% for s in rep.sections %}
+  <section class="report-section">
+    <h3>{{ s.title }}</h3>
+    {% if s.rows %}
+    <div class="table-wrap"><table class="report-table">
+      <thead><tr>{% for c in s.columns %}<th>{{ c }}</th>{% endfor %}</tr></thead>
+      <tbody>{% for r in s.rows %}<tr>
+        {% for v in r %}{% set i = loop.index0 %}
+          {% if i in s.times %}<td class="nowrap">{% if v %}<time data-utc="{{ v | iso }}"></time>{% else %}-{% endif %}</td>
+          {% elif v is number %}<td class="num {{ 'muted' if v == 0 }}">{{ "{:,}".format(v) }}</td>
+          {% elif v in ("Critical", "Error", "Warning", "Information") %}<td><span class="pill pill-{{ v | lower }}">{{ v }}</span></td>
+          {% else %}<td>{{ v }}</td>{% endif %}
+        {% endfor %}</tr>{% endfor %}</tbody>
+    </table></div>
+    {% else %}<p class="muted">Nothing in this period.</p>{% endif %}
+    {% if s.note %}<p class="muted small">{{ s.note }}</p>{% endif %}
+  </section>
+  {% endfor %}
+  <footer class="report-foot muted small">Times are shown in your local time. CSV times are in UTC.</footer>
+</article>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/report.js') }}?v={{ app_version }}"></script>{% endblock %}

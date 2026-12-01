@@ -1,0 +1,131 @@
+{% extends "app/_layout.html" %}
+{% from "_macros.html" import icon %}
+{% block content %}
+{% macro secret(key, label, hint) -%}
+<label>{{ label }}
+  <span class="pw-wrap"><input type="password" name="{{ key }}" autocomplete="off"
+    placeholder="{{ ('Saved: ' ~ masked[key] ~ ' (leave empty to keep)') if masked[key] else 'Not set' }}">
+  <button type="button" class="pw-toggle" aria-label="Show">Show</button></span>
+  {% if hint %}<span class="hint">{{ hint }}</span>{% endif %}
+</label>
+{% if masked[key] %}<label class="check"><input type="checkbox" name="{{ key }}_clear"> <span>Remove the saved value</span></label>{% endif %}
+{%- endmacro %}
+{% macro test(what, label) -%}
+<form method="post" action="/admin/settings/test/{{ what }}" class="test-form">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <button class="btn btn-outline" type="submit">{{ label }}</button></form>
+{%- endmacro %}
+
+<p class="muted">Secrets (API keys, bot token, e-mail password) are stored <b>encrypted</b> and never shown again &mdash;
+  only their first and last characters.</p>
+
+<div class="grid grid-2 settings-grid">
+  {# --------------------------------------------------------------- AI #}
+  <section class="card" id="ai">
+    <div class="card-head"><h3>{{ icon("zap") }} AI for "possible cause &amp; solution"</h3></div>
+    <p class="muted small">Used only when the built-in knowledge base has no answer. Answers are labelled
+      "AI-suggested" and saved, so each kind of problem is asked once. Only the event's source, ID, level and
+      message are sent &mdash; never device names or IP addresses.</p>
+    <form method="post" action="/admin/settings/ai" class="form">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <fieldset class="radio-row"><legend>Provider</legend>
+        {% for val, lab, desc in [("none", "Off", "knowledge base and general advice only"),
+                                  ("ollama", "Ollama", "free, runs on your own server"),
+                                  ("claude", "Claude", "Anthropic API, needs an API key")] %}
+        <label class="radio-card"><input type="radio" name="ai_provider" value="{{ val }}" {{ 'checked' if v.ai_provider == val }}>
+          <span><b>{{ lab }}</b><span class="muted small">{{ desc }}</span></span></label>
+        {% endfor %}
+      </fieldset>
+      <div class="grid grid-2 tight">
+        <label>Ollama address<input name="ollama_url" value="{{ v.ollama_url }}" placeholder="http://127.0.0.1:11434"></label>
+        <label>Ollama model<input name="ollama_model" value="{{ v.ollama_model }}" placeholder="qwen2.5:3b"></label>
+      </div>
+      {{ secret("claude_api_key", "Claude API key", "From console.anthropic.com") }}
+      <label>Claude model<input name="claude_model" value="{{ v.claude_model }}"></label>
+      <div class="form-actions start"><button class="btn btn-primary" type="submit">Save AI settings</button></div>
+    </form>
+    {{ test("ai", "Test AI") }}
+  </section>
+
+  {# --------------------------------------------------------- telegram #}
+  <section class="card" id="telegram">
+    <div class="card-head"><h3>{{ icon("bell") }} Telegram bot</h3>
+      {% if masked.telegram_bot_token %}<span class="pill pill-ok">{{ ('@' ~ v.telegram_bot_username) if v.telegram_bot_username else 'Set' }}</span>
+      {% else %}<span class="pill pill-muted">Not set</span>{% endif %}</div>
+    <ol class="setup-steps small">
+      <li>In Telegram, open <b>@BotFather</b>, send <code>/newbot</code> and choose a name.</li>
+      <li>Paste the token it gives you here and save.</li>
+      <li>Users then click <b>Connect Telegram</b> on My Account.</li>
+    </ol>
+    <form method="post" action="/admin/settings/telegram" class="form">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      {{ secret("telegram_bot_token", "Bot token", "") }}
+      <div class="form-actions start"><button class="btn btn-primary" type="submit">Save bot token</button></div>
+    </form>
+    <p class="muted small">Reading bot messages: <b>{{ telegram_mode }}</b>
+      {% if telegram_mode == "polling" %}(fine on a local PC; on AWS use the webhook: <code>python manage.py telegram-webhook</code>){% endif %}.</p>
+    {% if masked.telegram_bot_token %}{{ test("telegram", "Test bot") }}{% endif %}
+  </section>
+
+  {# ------------------------------------------------------------ e-mail #}
+  <section class="card" id="email">
+    <div class="card-head"><h3>{{ icon("file") }} E-mail (SMTP)</h3>
+      {% if v.smtp_host %}<span class="pill pill-ok">{{ v.smtp_host }}</span>{% else %}<span class="pill pill-muted">Not set</span>{% endif %}</div>
+    <form method="post" action="/admin/settings/email" class="form">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <div class="grid grid-2 tight">
+        <label>Server<input name="smtp_host" value="{{ v.smtp_host }}" placeholder="smtp.gmail.com"></label>
+        <label>Port<input name="smtp_port" value="{{ v.smtp_port }}" inputmode="numeric"></label>
+      </div>
+      <label>Encryption<select name="smtp_tls">
+        {% for val, lab in [("starttls", "STARTTLS (port 587)"), ("ssl", "SSL/TLS (port 465)"), ("none", "None (not recommended)")] %}
+        <option value="{{ val }}" {{ 'selected' if v.smtp_tls == val }}>{{ lab }}</option>{% endfor %}</select></label>
+      <div class="grid grid-2 tight">
+        <label>Username<input name="smtp_user" value="{{ v.smtp_user }}" autocomplete="off"></label>
+        <label>Sender address<input name="smtp_from" value="{{ v.smtp_from }}" placeholder="eventlog@example.com"></label>
+      </div>
+      {{ secret("smtp_password", "Password", "For Gmail use an App Password, not your normal password.") }}
+      <div class="form-actions start"><button class="btn btn-primary" type="submit">Save e-mail settings</button></div>
+    </form>
+    {% if v.smtp_host %}{{ test("email", "Send test e-mail to me") }}{% endif %}
+  </section>
+
+  <div class="settings-col">
+    {# ---------------------------------------------------------- limits #}
+    <section class="card" id="limits">
+      <div class="card-head"><h3>{{ icon("settings") }} Data and limits</h3></div>
+      <form method="post" action="/admin/settings/limits" class="form">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <div class="grid grid-2 tight">
+          <label>Keep logs for (days)<input name="retention_days" value="{{ v.retention_days }}" inputmode="numeric">
+            <span class="hint">Older events and resolved alerts are deleted every hour.</span></label>
+          <label>Devices per user<input name="max_devices_per_user" value="{{ v.max_devices_per_user }}" inputmode="numeric">
+            <span class="hint">Most devices one user can add.</span></label>
+        </div>
+        <div class="form-actions start"><button class="btn btn-primary" type="submit">Save</button></div>
+      </form>
+    </section>
+
+    {# ------------------------------------------------------ thresholds #}
+    <section class="card mt" id="thresholds">
+      <div class="card-head"><h3>{{ icon("alert") }} System alert limits</h3></div>
+      <form method="post" action="/admin/settings/thresholds" class="form">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <div class="grid grid-3 tight">
+          <label>CPU %<input name="alert_cpu_percent" value="{{ v.alert_cpu_percent }}" inputmode="numeric"></label>
+          <label>Memory %<input name="alert_memory_percent" value="{{ v.alert_memory_percent }}" inputmode="numeric"></label>
+          <label>Disk %<input name="alert_disk_percent" value="{{ v.alert_disk_percent }}" inputmode="numeric"></label>
+        </div>
+        <div class="grid grid-2 tight">
+          <label>Failed logins<input name="alert_failed_logins" value="{{ v.alert_failed_logins }}" inputmode="numeric">
+            <span class="hint">in 10 minutes</span></label>
+          <label>Invalid agent keys<input name="alert_invalid_keys" value="{{ v.alert_invalid_keys }}" inputmode="numeric">
+            <span class="hint">in 10 minutes</span></label>
+        </div>
+        <p class="hint">CPU and memory must stay above the limit for 3 minutes. The same alert is not repeated within 30 minutes.</p>
+        <div class="form-actions start"><button class="btn btn-primary" type="submit">Save</button></div>
+      </form>
+    </section>
+  </div>
+</div>
+{% endblock %}

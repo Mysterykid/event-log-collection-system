@@ -1,0 +1,68 @@
+{% extends "app/_layout.html" %}
+{% from "_macros.html" import icon %}
+{% block top_actions %}<span class="muted small live-note"><span class="dot dot-online"></span> Live, updates every 10 s</span>{% endblock %}
+{% block content %}
+{% macro meter(key, label, value, detail, limit) -%}
+<div class="tile meter-tile" data-meter="{{ key }}" data-limit="{{ limit }}">
+  <span class="tile-label">{{ label }}</span>
+  <span class="tile-value"><span data-v="{{ key }}">{{ "%.0f" | format(value) }}</span>%</span>
+  <div class="meter" role="meter" aria-label="{{ label }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ value }}">
+    <span style="width: {{ value }}%" class="{{ 'over' if value >= limit }}"></span><i style="left: {{ limit }}%" title="Alert limit {{ limit }}%"></i></div>
+  <span class="muted small" data-d="{{ key }}">{{ detail }}</span>
+</div>
+{%- endmacro %}
+
+<div class="grid grid-4">
+  {{ meter("cpu", "CPU", s.cpu, s.cpu_count ~ " cores", settings_cpu) }}
+  {{ meter("memory", "Memory", s.memory, (s.memory_used | filesizeformat) ~ " of " ~ (s.memory_total | filesizeformat), settings_memory) }}
+  {{ meter("disk", "Disk (database)", s.disk, (s.disk_used | filesizeformat) ~ " of " ~ (s.disk_total | filesizeformat), settings_disk) }}
+  <div class="tile"><span class="tile-label">Database</span>
+    <span class="tile-value" data-v="db_size">{{ s.db_size | filesizeformat }}</span>
+    <span class="muted small">{{ s.db_kind }} &middot; {{ "{:,}".format(c.events) }} events stored</span></div>
+</div>
+
+<div class="grid grid-4 mt">
+  <a class="tile tile-link" href="/admin/users"><span class="tile-label">Users</span>
+    <span class="tile-value">{{ c.users }}</span><span class="muted small">{{ c.users_disabled }} disabled</span></a>
+  <a class="tile tile-link" href="/admin/agents"><span class="tile-label">Agents</span>
+    <span class="tile-value">{{ c.agents }}</span>
+    <span class="small"><span class="dot dot-online"></span> <span data-v="online">{{ c.states.get("online", 0) }}</span> online
+      &middot; <span class="dot dot-offline"></span> {{ c.states.get("offline", 0) }} offline
+      &middot; <span class="dot dot-pending"></span> {{ c.states.get("pending", 0) + c.states.get("expired", 0) }} pending</span></a>
+  <a class="tile tile-link" href="/admin/traffic"><span class="tile-label">Events received (24 h)</span>
+    <span class="tile-value" data-v="events_24h">{{ "{:,}".format(c.events_24h) }}</span>
+    <span class="muted small"><span data-v="requests_1h">{{ "{:,}".format(c.requests_1h) }}</span> agent requests in the last hour</span></a>
+  <div class="tile"><span class="tile-label">Server uptime</span>
+    <span class="tile-value" data-v="uptime">{{ s.uptime | duration }}</span>
+    <span class="muted small">machine up {{ s.boot_uptime | duration }}</span></div>
+</div>
+
+<div class="grid grid-2 mt">
+  <section class="card">
+    <div class="card-head"><h3>{{ icon("alert") }} System alerts</h3><span class="muted small">last 30 days</span></div>
+    {% if recent %}
+    <ul class="event-list">
+      {% for a in recent %}
+      <li><span class="pill pill-{{ a.level | lower }}">{{ a.level }}</span>
+        <span class="ev-main"><b>{{ {"cpu": "CPU", "memory": "Memory", "disk": "Disk", "logins": "Failed logins", "keys": "Invalid keys"}.get(a.kind, a.kind) }}</b>
+          <span class="muted ev-desc">{{ a.message }}</span></span>
+        <time class="muted small" data-utc="{{ a.created_at | iso }}" data-format="ago"></time></li>
+      {% endfor %}
+    </ul>
+    {% else %}<p class="muted">{{ icon("check") }} No system alerts. Limits are set on <a href="/admin/settings#thresholds">Settings</a>.</p>{% endif %}
+    <p class="muted small">You get these on Telegram / e-mail if you connect them on <a href="/account#notifications">My Account</a>.</p>
+  </section>
+  <section class="card">
+    <div class="card-head"><h3>{{ icon("monitor") }} Server</h3></div>
+    <dl class="kv">
+      <dt>Host</dt><dd>{{ s.host }}</dd>
+      <dt>Operating system</dt><dd>{{ s.os }}</dd>
+      <dt>Python</dt><dd>{{ s.python }}</dd>
+      <dt>Application</dt><dd>v{{ app_version }}</dd>
+      <dt>Database</dt><dd>{{ s.db_kind }}</dd>
+      <dt>Open user alerts</dt><dd>{{ c.open_alerts }} <span class="muted small">(count only)</span></dd>
+    </dl>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', path='js/admin.js') }}?v={{ app_version }}"></script>{% endblock %}

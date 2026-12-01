@@ -27,12 +27,14 @@ from .db import SessionLocal, init_db
 from .gzip_request import GzipRequestMiddleware
 from .jobs import JobRunner
 from .pages_account import router as account_router
+from .pages_admin import router as admin_router
 from .pages_alerts import router as alerts_router
 from .pages_devices import router as devices_router
 from .pages_logs import router as logs_router
 from .pages_public import router as public_router
-from .pages_soon import router as soon_router
+from .pages_reports import router as reports_router
 from .security import LoginRequired, session_user
+from .traffic import TrafficLog
 from .web import SecurityHeaders, redirect, render
 
 log = logging.getLogger("uvicorn.error")
@@ -62,6 +64,7 @@ app.add_middleware(GzipRequestMiddleware, max_bytes=config.MAX_BODY_BYTES)
 app.add_middleware(SessionMiddleware, secret_key=config.SECRET_KEY, session_cookie="els_session",
                    max_age=SESSION_HOURS * 3600, same_site="lax", https_only=config.COOKIE_SECURE)
 app.add_middleware(SecurityHeaders)
+app.add_middleware(TrafficLog)          # outermost: sees the compressed upload size
 app.mount("/static", StaticFiles(directory=str(config.BASE_DIR / "static")), name="static")
 
 app.include_router(agent_router)
@@ -73,7 +76,8 @@ app.include_router(logs_router)
 app.include_router(alerts_router)
 app.include_router(account_router)
 app.include_router(telegram.router)
-app.include_router(soon_router)
+app.include_router(admin_router)
+app.include_router(reports_router)
 
 
 @app.get("/api/v1/health", tags=["system"])

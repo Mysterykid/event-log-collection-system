@@ -1,0 +1,72 @@
+{% extends "app/_layout.html" %}
+{% from "_macros.html" import icon %}
+{% block content %}
+{% if temp %}
+<div class="card token-card">
+  <h3>{{ icon("key") }} Temporary password for {{ temp.user }}</h3>
+  <p>Give this password to <b>{{ temp.user }}</b> in person or over a safe channel. It is shown <b>only now</b>.
+    Ask them to change it on <b>My Account</b> after logging in.</p>
+  <div class="token-row">
+    <input id="temp-pw" class="mono" value="{{ temp.password }}" readonly aria-label="Temporary password">
+    <button type="button" class="btn btn-outline" data-copy data-copy-from="#temp-pw">Copy</button>
+  </div>
+</div>
+{% endif %}
+
+<div class="card {{ 'mt' if temp }}">
+  <form class="filters" method="get" action="/admin/users">
+    <input type="search" name="q" value="{{ q }}" placeholder="Search username, name or e-mail" aria-label="Search">
+    <button class="btn btn-outline" type="submit">Search</button>
+    {% if q %}<a class="btn btn-ghost" href="/admin/users">Clear</a>{% endif %}
+  </form>
+  <p class="muted small">New users sign up on the website. Administrators are created only with
+    <code>python manage.py create-admin</code> on the server.</p>
+  <div class="table-wrap">
+  <table class="admin-table">
+    <thead><tr><th>User</th><th>Role</th><th>Status</th><th class="num">Devices</th><th>Alert channels</th><th>Joined</th><th>Last login</th><th></th></tr></thead>
+    <tbody>
+    {% for u in rows %}
+      {% set locked = u.locked_until and u.locked_until > now %}
+      <tr>
+        <td><b>{{ u.username }}</b>{% if u.id == user.id %} <span class="muted small">(you)</span>{% endif %}
+          <div class="muted small">{{ u.full_name }}{% if u.full_name %} &middot; {% endif %}{{ u.email }}</div></td>
+        <td>{% if u.is_admin %}<span class="pill role-admin">Admin</span>{% else %}<span class="pill pill-info">User</span>{% endif %}</td>
+        <td>{% if not u.is_active %}<span class="pill pill-muted">Disabled</span>
+          {% elif locked %}<span class="pill pill-warning" title="Too many wrong passwords">Locked</span>
+          {% else %}<span class="pill pill-ok">Active</span>{% endif %}</td>
+        <td class="num">{{ devices.get(u.id, 0) }}</td>
+        <td class="small">{% if u.telegram_chat_id %}Telegram {% endif %}{% if u.notify_email %}E-mail{% endif %}
+          {% if not u.telegram_chat_id and not u.notify_email %}<span class="muted">none</span>{% endif %}</td>
+        <td class="nowrap"><time data-utc="{{ u.created_at | iso }}"></time></td>
+        <td class="nowrap">{% if u.last_login %}<time data-utc="{{ u.last_login | iso }}" data-format="ago"></time>{% else %}<span class="muted">never</span>{% endif %}</td>
+        <td class="row-actions">
+          {% if locked %}
+          <form method="post" action="/admin/users/{{ u.id }}/unlock" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-sm btn-outline">Unlock</button></form>
+          {% endif %}
+          {% if not u.is_admin %}
+          <form method="post" action="/admin/users/{{ u.id }}/reset" class="inline-form"
+                data-confirm="Reset the password of {{ u.username }}? They are signed out and get a temporary password from you.">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-sm btn-outline">Reset password</button></form>
+          {% if u.is_active %}
+          <form method="post" action="/admin/users/{{ u.id }}/disable" class="inline-form"
+                data-confirm="Disable {{ u.username }}? They are signed out and cannot log in. Their devices keep sending logs.">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-sm btn-outline">Disable</button></form>
+          {% else %}
+          <form method="post" action="/admin/users/{{ u.id }}/enable" class="inline-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-sm btn-outline">Enable</button></form>
+          {% endif %}
+          <form method="post" action="/admin/users/{{ u.id }}/delete" class="inline-form"
+                data-confirm="Delete {{ u.username }} with all {{ devices.get(u.id, 0) }} devices, their logs and alerts? This cannot be undone.">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-sm btn-danger">Delete</button></form>
+          {% endif %}
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="8" class="muted center">No users found.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}

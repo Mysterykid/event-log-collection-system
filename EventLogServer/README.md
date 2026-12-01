@@ -89,6 +89,11 @@ Agent ID   AG3064-01-011226              API key   AK3064-01_x7Kp2QmZ...(40 lett
 | Notifications | Each user picks Telegram and/or e-mail and which levels go where (My Account). Only new alerts are sent, not repeats; at most 30 messages per user and channel per hour. Every attempt is kept in the notification log. Messages are sent after the upload response, so agents never wait for them |
 | Telegram | The user clicks **Connect Telegram** and opens `t.me/<bot>?start=<code>`. The code is random, works once and expires after 15 minutes; no phone number is shared. The server reads bot messages by **polling** (local) or a **webhook** with a secret header (AWS). `/stop` in the chat disconnects |
 | My Account | Profile, password change (signs out other sessions), alert channels with test buttons. Changing the e-mail needs the current password; wrong passwords there are limited to 5 per 15 minutes |
+| Admin pages | **System Dashboard** (CPU, memory, disk, database size, uptime, live every 10 s), **Agents & Keys** (revoke / restore, rotate key, delete), **Users** (disable, unlock, reset password, delete), **Traffic Monitor**, **Settings**, **Reports**. The admin sees counts and request facts, never log contents |
+| Traffic Monitor | A middleware records each agent API request (time, path, status, agent, IP, size, events, duration) for 7 days. Shows requests and events per minute/hour, uploads per agent, refused keys by IP and failed logins by IP |
+| System alerts | Checked every minute: CPU or memory above the limit for 3 checks in a row, disk above the limit, too many failed logins or invalid agent keys in 10 minutes. Not repeated within 30 minutes. Sent to admins on their own Telegram / e-mail |
+| Settings | AI provider (off / Ollama / Claude) with a Test button, Telegram bot token, SMTP, log retention, devices per user, alert limits. Secrets are encrypted and only shown masked; leaving a secret field empty keeps the saved value |
+| Reports | Users: per device, per log type, most frequent problems and alerts for 24 h / 7 d / 30 d / custom dates and one or all devices. Admin: users, agents, traffic, system alerts, notifications and failed logins. **Save as PDF** uses the browser's print (with a print layout); **CSV** downloads the same tables |
 
 ## API
 
@@ -107,6 +112,8 @@ Agent ID   AG3064-01-011226              API key   AK3064-01_x7Kp2QmZ...(40 lett
 | GET | `/api/v1/events/{id}/explain` | user | Possible cause and solution for an event |
 | GET | `/api/v1/events/export.csv` | user | CSV export with the same filters as `/events` (max 50 000 rows) |
 | GET | `/api/v1/alerts` | user | Own alerts. `status=open\|new\|acknowledged\|resolved\|all`, `level`, `agent_id`, `q` |
+| GET | `/api/v1/admin/system` | admin | Server resources and totals |
+| GET | `/api/v1/admin/traffic` | admin | Traffic Monitor data. `period=1h\|24h\|7d`, `tz` |
 
 ## Admin commands
 

@@ -1,0 +1,57 @@
+{% extends "app/_layout.html" %}
+{% from "_macros.html" import icon %}
+{% block content %}
+<div class="card">
+  <form class="filters" method="get" action="/admin/agents">
+    <input type="search" name="q" value="{{ q }}" placeholder="Search agent ID, name, owner, hostname, key or IP" aria-label="Search">
+    <select name="state" aria-label="Status">
+      <option value="">Any status ({{ total }})</option>
+      {% for v, l in [("online","Online"),("offline","Offline"),("pending","Pending"),("revoked","Revoked")] %}
+      <option value="{{ v }}" {{ 'selected' if state == v }}>{{ l }}</option>{% endfor %}
+    </select>
+    <button class="btn btn-outline" type="submit">Filter</button>
+    {% if q or state %}<a class="btn btn-ghost" href="/admin/agents">Clear</a>{% endif %}
+  </form>
+  <p class="muted small">Keys are stored only as hashes, so nobody (including the administrator) can read them.
+    The <b>key pointer</b> tells which key a device uses without revealing it.</p>
+  <div class="table-wrap">
+  <table class="admin-table">
+    <thead><tr><th>Agent</th><th>Owner</th><th>Status</th><th>Key pointer</th><th>Host / IP</th><th>Last seen</th><th class="num">Events</th><th class="num">Data</th><th></th></tr></thead>
+    <tbody>
+    {% for r in rows %}{% set a = r.a %}
+      <tr>
+        <td><span class="mono strong">{{ a.id }}</span><div class="small">{{ a.name }} <span class="os os-{{ a.platform | lower }}">{{ a.platform }}</span></div></td>
+        <td>{{ r.owner }}</td>
+        <td><span class="pill pill-{{ r.state.css }}">{{ r.state.label }}</span>
+          {% if a.next_key_hash %}<div class="small"><span class="pill pill-warning">rotating</span></div>{% endif %}</td>
+        <td class="mono">{{ a.key_pointer or "-" }}{% if a.key_pointer %}_&bull;&bull;&bull;{% endif %}</td>
+        <td>{{ a.hostname or "-" }}<div class="mono muted small">{{ a.ip_address or "" }}{% if a.public_ip %} &middot; {{ a.public_ip }}{% endif %}</div></td>
+        <td class="nowrap">{% if a.last_seen %}<time data-utc="{{ a.last_seen | iso }}" data-format="ago"></time>{% else %}<span class="muted">never</span>{% endif %}</td>
+        <td class="num">{{ "{:,}".format(a.events_received) }}</td>
+        <td class="num nowrap">{{ a.bytes_received | filesizeformat }}</td>
+        <td class="row-actions">
+          {% if a.status == "active" and not a.revoked %}
+          <form method="post" action="/admin/agents/{{ a.id }}/rotate" class="inline-form" data-confirm="Give {{ a.id }} a new key? The agent switches automatically.">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-sm btn-outline">Rotate key</button></form>
+          {% endif %}
+          {% if a.status == "active" %}
+            {% if a.revoked %}
+            <form method="post" action="/admin/agents/{{ a.id }}/restore" class="inline-form">
+              <input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-sm btn-outline">Restore</button></form>
+            {% else %}
+            <form method="post" action="/admin/agents/{{ a.id }}/revoke" class="inline-form" data-confirm="Revoke {{ a.id }}? Its key stops working immediately and it cannot send logs.">
+              <input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-sm btn-outline">Revoke</button></form>
+            {% endif %}
+          {% endif %}
+          <form method="post" action="/admin/agents/{{ a.id }}/delete" class="inline-form" data-confirm="Delete {{ a.id }} ({{ a.name }}, owner {{ r.owner }}) with all its logs? This cannot be undone.">
+            <input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-sm btn-danger">Delete</button></form>
+        </td>
+      </tr>
+    {% else %}
+      <tr><td colspan="9" class="muted center">No agents{% if q or state %} match the filter{% endif %}.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</div>
+{% endblock %}

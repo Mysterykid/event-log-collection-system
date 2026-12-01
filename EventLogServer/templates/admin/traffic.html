@@ -1,0 +1,67 @@
+{% extends "app/_layout.html" %}
+{% block top_actions %}
+<div class="segmented" role="group" aria-label="Period">
+  <button type="button" data-period="1h" class="active">Last hour</button>
+  <button type="button" data-period="24h">24 hours</button>
+  <button type="button" data-period="7d">7 days</button>
+</div>
+{% endblock %}
+{% block content %}
+<div id="traffic">
+  <div class="grid grid-4">
+    <div class="tile"><span class="tile-label">Agent requests</span><span class="tile-value" data-t="requests">–</span>
+      <span class="muted small"><span data-t="failed">–</span> failed &middot; avg <span data-t="avg_ms">–</span> ms</span></div>
+    <div class="tile"><span class="tile-label">Events received</span><span class="tile-value" data-t="events">–</span>
+      <span class="muted small" data-t="bytes">–</span></div>
+    <div class="tile"><span class="tile-label">Invalid agent keys</span><span class="tile-value" data-t="invalid">–</span>
+      <span class="muted small">requests refused (401 / 403)</span></div>
+    <div class="tile"><span class="tile-label">Failed logins</span><span class="tile-value" data-t="failed_logins">–</span>
+      <span class="muted small">website, all users</span></div>
+  </div>
+
+  <div class="grid grid-2 mt">
+    <section class="card">
+      <div class="card-head"><h3>Agent requests</h3><span class="muted small" data-t="unit"></span></div>
+      <div id="chart-requests" class="chart"></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h3>Events received</h3><span class="muted small" data-t="unit2"></span></div>
+      <div id="chart-events" class="chart"></div>
+    </section>
+  </div>
+
+  <section class="card mt">
+    <div class="card-head"><h3>Uploads per agent</h3><span class="muted small">counts only, no log contents</span></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Agent</th><th>Owner</th><th class="num">Requests</th><th class="num">Events</th><th class="num">Data</th><th class="num">Failed</th><th>Last request</th></tr></thead>
+      <tbody id="tbl-agents"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
+    </table></div>
+  </section>
+
+  <div class="grid grid-2 mt">
+    <section class="card">
+      <div class="card-head"><h3>Invalid keys by IP</h3></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>IP address</th><th class="num">Refused</th><th>Last path</th><th>Last</th></tr></thead>
+        <tbody id="tbl-keys"></tbody></table></div>
+    </section>
+    <section class="card">
+      <div class="card-head"><h3>Failed logins by IP</h3></div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>IP address</th><th class="num">Failed</th><th class="num">Usernames</th><th>Last</th></tr></thead>
+        <tbody id="tbl-logins"></tbody></table></div>
+    </section>
+  </div>
+
+  <section class="card mt">
+    <div class="card-head"><h3>Recent login attempts</h3><span class="muted small">last 25 in this period</span></div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Time</th><th>Username</th><th>IP address</th><th>Result</th></tr></thead>
+      <tbody id="tbl-recent"></tbody></table></div>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', path='js/charts.js') }}?v={{ app_version }}"></script>
+<script src="{{ url_for('static', path='js/traffic.js') }}?v={{ app_version }}"></script>
+{% endblock %}

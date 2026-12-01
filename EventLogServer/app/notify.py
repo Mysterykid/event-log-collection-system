@@ -196,3 +196,36 @@ def send_test(db: Session, user: User, channel: str) -> None:
     db.commit()
     if not entry.ok:
         raise NotifyError(entry.error)
+
+
+# ------------------------------------------------------------ system alerts
+def send_system(alert_ids: Iterable[int]) -> None:
+    """Send new system alerts to every active admin on their own channels."""
+    from .models import SystemAlert
+    ids = list(alert_ids)
+    if not ids:
+        return
+    with SessionLocal() as db:
+        admins = list(db.scalars(select(User).where(User.role == "admin", User.is_active.is_(True))))
+        for alert_id in ids:
+            a = db.get(SystemAlert, alert_id)
+            if a is None:
+                continue
+            texts = {"subject": f"[EventLog] System {a.level}: {a.kind}",
+                     "text": f"System alert ({a.level})\n\n{a.message}\n\n"
+                             f"Open: {config.PUBLIC_URL}/admin\n",
+                     "telegram": f"{LEVEL_ICON.get(a.level, '')} <b>System {a.level}</b>\n"
+                                 f"{html.escape(a.message)}\n"
+                                 f'<a href="{html.escape(config.PUBLIC_URL)}/admin">Open System Dashboard</a>'}
+            for admin in admins:
+                channels = []
+                if admin.notify_telegram and admin.telegram_chat_id:
+                    channels.append("telegram")
+                if admin.notify_email and admin.email:
+                    channels.append("email")
+                for ch in channels:
+                    try:
+                        _deliver(db, admin, ch, texts, None)
+                    except Exception:
+                        db.rollback()
+                        log.exception("system notification %s failed", ch)

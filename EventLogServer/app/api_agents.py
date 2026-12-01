@@ -102,7 +102,7 @@ def heartbeat(req: HeartbeatRequest, agent: Agent = Depends(current_agent),
 
 # -------------------------------------------------------------------- upload
 @router.post("/logs", response_model=EventBatchResponse)
-def upload_logs(background: BackgroundTasks, body: dict = Depends(json_body),
+def upload_logs(request: Request, background: BackgroundTasks, body: dict = Depends(json_body),
                 agent: Agent = Depends(current_agent), db: Session = Depends(get_db)):
     """Receive a batch of events. Events already stored (same record_key)
     are skipped, so an agent can safely re-send after a network error."""
@@ -148,7 +148,9 @@ def upload_logs(background: BackgroundTasks, body: dict = Depends(json_body),
         rows = stored
     agent = db.merge(agent)
     agent.events_received += len(rows)
+    agent.bytes_received += int(request.headers.get("content-length") or 0)
     db.commit()
+    request.state.events = len(rows)                  # for the Traffic Monitor
     # Critical / Error -> alerts (grouped); notifications are sent after the response
     new_alerts = alerts.from_events(db, agent, rows)
     if new_alerts:
