@@ -1,0 +1,7 @@
+# Normalise line endings; Linux scripts must keep LF or they fail to run
+* text=auto
+*.sh text eol=lf
+*.service text eol=lf
+*.bat text eol=crlf
+*.png binary
+*.ico binary

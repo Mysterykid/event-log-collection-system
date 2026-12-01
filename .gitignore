@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Local data and databases (never upload logs or test data)
+data/
+*.db
+*.db-wal
+*.db-shm
+*.log
+
+# Secrets
+.env
+*.pem
+*.key
+cloud.json
+.claude/settings.local.json
+
+# Build output (PyInstaller)
+build/
+dist/
+*.spec
+
+# Editor / OS
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini
