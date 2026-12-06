@@ -18,7 +18,7 @@ The data is stored in a database and served to the monitoring dashboard.
 
 **Status:** step 1 (API, database, agent uploader) is done. Step 2, the website, is being built
 in phases: phase 1 (database, login / sign-up, layout, welcome page) is done.
-Deployment to AWS EC2 is step 3.
+Deployment to AWS EC2: see [Deploy to AWS EC2](#deploy-to-aws-ec2).
 
 ## Run it locally
 
@@ -91,7 +91,7 @@ Agent ID   AG3064-01-011226              API key   AK3064-01_x7Kp2QmZ...(40 lett
   generates a new token for it: it keeps its ID and history and gets a new secret. The old key stops working at once.
 * **Rotate key:** the new key is handed to the agent with its next heartbeat; the old key stops working as soon as
   the agent uses the new one.
-* The date uses the server's local time, so on AWS set the server's timezone (`sudo timedatectl set-timezone Asia/Kuala_Lumpur`).
+* The date uses the server's local time; `deploy/setup.sh` sets the AWS server to `Asia/Kuala_Lumpur`.
 
 ## How it works
 
@@ -142,6 +142,42 @@ Agent ID   AG3064-01-011226              API key   AK3064-01_x7Kp2QmZ...(40 lett
 | GET | `/api/v1/admin/system` | admin | Server resources and totals |
 | GET | `/api/v1/admin/traffic` | admin | Traffic Monitor data. `period=1h\|24h\|7d`, `tz` |
 
+## Deploy to AWS EC2
+
+One Ubuntu 24.04 server runs everything: nginx (HTTPS, Let's Encrypt) -> the IT-BB app (uvicorn,
+systemd service `itbb`, one process) -> PostgreSQL on the same machine.
+
+```
+Agents / browsers / Telegram --HTTPS 443--> nginx --> 127.0.0.1:8000 itbb (uvicorn) --> PostgreSQL
+```
+
+**AWS (console):** EC2 `t3.small`, Ubuntu 24.04, 30 GB gp3, key pair; an **Elastic IP** attached to it;
+a security group with SSH 22 (your IP only), HTTP 80 and HTTPS 443 (anywhere); a **Route 53** hosted
+zone for the domain with `A` records for `@` and `www` pointing to the Elastic IP (the domain's name
+servers set to the zone's 4 NS values at the registrar).
+
+**On the server** (`ssh -i labsuser.pem ubuntu@<domain>`):
+
+```
+curl -fsSL https://raw.githubusercontent.com/Mysterykid/event-log-collection-system/main/EventLogServer/deploy/setup.sh   | sudo bash -s -- it-bb.site you@example.com
+sudo itbb-manage create-admin admin --email you@example.com
+```
+
+`setup.sh` checks that the domain points to the server, installs the packages, creates the database,
+writes the settings to `/etc/itbb/itbb.env` (random database password and `ELS_SECRET_KEY`, HTTPS cookies,
+proxy mode, Telegram webhook), starts the service, gets the HTTPS certificate (renews itself) and adds a
+nightly database backup (`/var/backups/itbb`, kept 14 days). Running it again keeps the database and keys.
+
+**Agent downloads:** build them on Windows (`py build_agent.py`) and copy them to the server:
+
+```
+scp -i labsuser.pem downloads/* ubuntu@it-bb.site:/opt/itbb/downloads/
+```
+
+**Day to day:** `sudo itbb-update` (latest code from GitHub + restart), `sudo journalctl -u itbb -f` (log),
+`sudo itbb-backup` (backup now). With the AWS Learner Lab the server stops when the lab session ends and
+starts again with the lab; agents keep their events and upload them when the server is back.
+
 ## Admin commands
 
 ```
@@ -152,8 +188,10 @@ python manage.py list-users
 python manage.py list-agents        |  revoke-agent AGENT_ID
 python manage.py purge [--days 90]  delete events older than the retention period
 python manage.py setting KEY [VALUE]   show / change an admin setting, e.g. telegram_bot_token (secrets are asked for)
-python manage.py telegram-webhook      on AWS: let Telegram call the server instead of polling
+python manage.py telegram-webhook      point the bot at this server (done automatically when the token is saved in webhook mode)
 ```
+
+On the AWS server use `sudo itbb-manage ...` instead of `python manage.py ...` (same commands).
 
 ## Configuration
 
@@ -164,5 +202,6 @@ On AWS, set at least `ELS_DATABASE_URL` (PostgreSQL), `ELS_SECRET_KEY`, `ELS_COO
 
 Telegram: create a bot with @BotFather and save its token (`python manage.py setting telegram_bot_token`,
 or the admin Settings page). Locally the server polls Telegram (`ELS_TELEGRAM_MODE=polling`, the default).
-On AWS with HTTPS, run `python manage.py telegram-webhook` once and set `ELS_TELEGRAM_MODE=webhook`.
+On AWS (`ELS_TELEGRAM_MODE=webhook`) saving the bot token in Settings also tells Telegram to send the bot's
+messages to `https://<domain>/api/v1/telegram/webhook`.
 E-mail: set the `smtp_*` settings (host, port, user, password, from, `smtp_tls` = starttls | ssl | none).

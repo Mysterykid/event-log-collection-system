@@ -67,7 +67,7 @@
         {{ reset("telegram_bot_token", "Remove the saved bot token? Telegram alerts will stop.") }}</div>
     </form>
     <p class="muted small">Reading bot messages: <b>{{ telegram_mode }}</b>
-      {% if telegram_mode == "polling" %}(fine on a local PC; on AWS use the webhook: <code>python manage.py telegram-webhook</code>){% endif %}.</p>
+      {% if telegram_mode == "polling" %}(fine on a local PC){% elif telegram_mode == "webhook" %}(Telegram sends them to this server; set up when you save the bot token){% endif %}.</p>
     {% if masked.telegram_bot_token %}{{ test("telegram", "Test bot") }}{% endif %}
   </section>
 

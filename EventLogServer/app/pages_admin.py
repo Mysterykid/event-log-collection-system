@@ -372,12 +372,21 @@ def _save_settings(section: str, request: Request, form: dict, db: Session):
     except ValueError as exc:
         flash(request, str(exc), "error")
         return redirect(f"/admin/settings#{section}")
+    old_bot = store.get(db, "telegram_bot_token") if section == "telegram" else ""
     for k, v in changes.items():
         store.set_(db, k, v)
     db.commit()
+    webhook = config.TELEGRAM_MODE == "webhook"
+    if section == "telegram" and webhook and old_bot and old_bot != changes.get("telegram_bot_token", old_bot):
+        try:                                     # the old bot stops sending messages here
+            telegram.call(old_bot, "deleteWebhook")
+        except telegram.TelegramError:
+            pass
     if section == "telegram" and changes.get("telegram_bot_token"):
         try:
             name = telegram.bot_username(db)
+            if webhook:                          # AWS: Telegram sends bot messages to this server
+                telegram.set_webhook(db)
             flash(request, f"Telegram bot @{name} saved.", "success")
         except telegram.TelegramError as exc:
             flash(request, f"Token saved, but Telegram did not accept it: {exc}", "warning")

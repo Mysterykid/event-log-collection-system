@@ -6,7 +6,7 @@ python-multipart>=0.0.9
 itsdangerous>=2.1
 cryptography>=42      # encrypts stored tokens / API keys
 psutil>=5.9           # server CPU, memory and disk for the admin dashboard
-# PostgreSQL driver - needed on the AWS server (not for local SQLite development)
-# psycopg[binary]>=3.2
+# PostgreSQL driver for the AWS server (local development uses SQLite)
+psycopg[binary]>=3.2; sys_platform == "linux"
 # Optional: only needed when the admin chooses Claude for AI explanations
 # anthropic>=1.0
