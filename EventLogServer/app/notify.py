@@ -69,10 +69,23 @@ def send_email(db: Session, to: str, subject: str, text: str, html_body: Optiona
             if mode == "starttls":
                 server.starttls(context=ctx)
             if user:
-                server.login(user, password)
+                try:
+                    server.login(user, password)
+                except smtplib.SMTPServerDisconnected:
+                    # Gmail answers a wrong password with 535 and then hangs up while
+                    # smtplib tries the next login method
+                    raise smtplib.SMTPAuthenticationError(535, b"closed during login")
             server.send_message(msg)
     except smtplib.SMTPAuthenticationError:
-        raise NotifyError("E-mail server rejected the username or password")
+        raise NotifyError("E-mail server rejected the username or password "
+                          "(Gmail: use your full address and an App Password)")
+    except smtplib.SMTPServerDisconnected as exc:
+        port = store.get_int(db, "smtp_port")
+        if port == 465 and mode != "ssl":
+            raise NotifyError("E-mail could not be sent: port 465 needs Encryption: SSL")
+        if port == 587 and mode == "ssl":
+            raise NotifyError("E-mail could not be sent: port 587 needs Encryption: STARTTLS")
+        raise NotifyError(f"E-mail could not be sent: {exc}")
     except (smtplib.SMTPException, OSError, ssl.SSLError) as exc:
         raise NotifyError(f"E-mail could not be sent: {exc}")
 
