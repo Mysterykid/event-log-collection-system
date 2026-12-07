@@ -21,7 +21,7 @@
     {% for a in agents %}<option value="{{ a.id }}" {{ 'selected' if f.agent_id == a.id }}>{{ a.name }}</option>{% endfor %}
   </select>
   {% endif %}
-  <button class="btn btn-primary" type="submit">Make report</button>
+  <span class="muted small" id="report-hint" aria-live="polite"></span>
 </form>
 
 <article class="report card" id="report">
