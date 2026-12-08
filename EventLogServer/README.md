@@ -16,9 +16,9 @@ The data is stored in a database and served to the monitoring dashboard.
                                             └──────────────────────────┘   └──────────────┘
 ```
 
-**Status:** step 1 (API, database, agent uploader) is done. Step 2, the website, is being built
-in phases: phase 1 (database, login / sign-up, layout, welcome page) is done.
-Deployment to AWS EC2: see [Deploy to AWS EC2](#deploy-to-aws-ec2).
+**Status:** complete and running on AWS EC2 at https://it-bb.site: the agent API, the website
+(dashboard, devices, log explorer, alerts, reports, admin pages), Telegram and e-mail alerts,
+AI explanations and the agent downloads. See [Deploy to AWS EC2](#deploy-to-aws-ec2).
 
 ## Run it locally
 
