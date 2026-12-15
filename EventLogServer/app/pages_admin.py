@@ -67,6 +67,13 @@ def system_status(user: User = Depends(api_admin), db: Session = Depends(get_db)
     return {"system": sysmon.snapshot(), "counts": _counts(db)}
 
 
+@router.get("/api/v1/admin/system/history", tags=["admin"])
+def system_history(period: str = Query("24h", pattern="^(1h|24h|7d)$"),
+                   user: User = Depends(api_admin), db: Session = Depends(get_db)):
+    """CPU, memory and database size over time (one sample a minute, kept 7 days)."""
+    return sysmon.history(db, period)
+
+
 # ------------------------------------------------------------ agents & keys
 @router.get("/admin/agents", include_in_schema=False)
 def agents_page(request: Request, q: str = "", state: str = "", user: User = Depends(page_admin),
@@ -184,6 +191,16 @@ def traffic_page(request: Request, user: User = Depends(page_admin)):
     return render(request, "admin/traffic.html", user, title="Traffic Monitor")
 
 
+DELAY_BANDS = (30, 60, 300)          # seconds: under 30 s, 30-60 s, 1-5 min, over 5 min
+
+
+def _delay_seconds():
+    """Seconds between when an event happened on the device and when the server got it."""
+    if _PG:
+        return func.extract("epoch", Event.received_at - Event.timestamp)
+    return (func.julianday(Event.received_at) - func.julianday(Event.timestamp)) * 86400.0
+
+
 def _bucket(col, unit: str, tz: int):
     if _PG:
         fmt = "YYYY-MM-DD HH24:MI" if unit == "minute" else "YYYY-MM-DD HH24:00"
@@ -225,6 +242,28 @@ def traffic(period: str = Query("1h", pattern="^(1h|24h|7d)$"), tz: int = Query(
         if bucket in index:
             logins[index[bucket]] = cnt
 
+    # delivery delay: when each event arrived compared with when it happened
+    d = _delay_seconds()
+    band = [case((d < DELAY_BANDS[0], 1), else_=0),
+            case(((d >= DELAY_BANDS[0]) & (d < DELAY_BANDS[1]), 1), else_=0),
+            case(((d >= DELAY_BANDS[1]) & (d < DELAY_BANDS[2]), 1), else_=0),
+            case((d >= DELAY_BANDS[2], 1), else_=0)]
+    delay = [[0] * n for _ in band]
+    eb = _bucket(Event.received_at, unit, tz)
+    for row in db.execute(select(eb, *[func.sum(c) for c in band])
+                          .where(Event.received_at >= since).group_by(eb)):
+        if row[0] in index:
+            for k in range(len(band)):
+                delay[k][index[row[0]]] = int(row[k + 1] or 0)
+    on_time = d < DELAY_BANDS[2]
+    dtot = db.execute(select(func.count(), func.sum(case((d < DELAY_BANDS[1], 1), else_=0)),
+                             func.avg(case((on_time, d), else_=None)),
+                             func.max(case((on_time, d), else_=None)))
+                      .where(Event.received_at >= since)).one()
+    agent_delay = {aid: round(float(avg), 1) for aid, avg in db.execute(
+        select(Event.agent_id, func.avg(d)).where(Event.received_at >= since, on_time)
+        .group_by(Event.agent_id)) if avg is not None}
+
     w = RequestLog.ts >= since
     tot = db.execute(select(func.count(), func.coalesce(func.sum(RequestLog.events), 0),
                             func.coalesce(func.sum(RequestLog.bytes_in), 0),
@@ -240,7 +279,8 @@ def traffic(period: str = Query("1h", pattern="^(1h|24h|7d)$"), tz: int = Query(
         a = db.get(Agent, agent_id)
         per_agent.append({"agent_id": agent_id, "name": a.name if a else "(deleted)",
                           "owner": a.owner.username if a else "", "requests": reqs, "events": int(ev or 0),
-                          "bytes": int(size or 0), "failed": int(bad or 0), "last": _iso(last)})
+                          "bytes": int(size or 0), "failed": int(bad or 0), "last": _iso(last),
+                          "delay": agent_delay.get(agent_id)})
     bad_keys = [{"ip": ip, "count": cnt, "last": _iso(last), "path": path} for ip, cnt, last, path in db.execute(
         select(RequestLog.ip, func.count(), func.max(RequestLog.ts), func.max(RequestLog.path))
         .where(w, RequestLog.status.in_((401, 403))).group_by(RequestLog.ip)
@@ -253,7 +293,11 @@ def traffic(period: str = Query("1h", pattern="^(1h|24h|7d)$"), tz: int = Query(
     recent_logins = [{"ts": _iso(x.ts), "username": x.username, "ip": x.ip, "ok": x.ok} for x in db.scalars(
         select(LoginAttempt).where(LoginAttempt.ts >= since).order_by(LoginAttempt.ts.desc()).limit(25))]
     return {"period": period, "unit": unit, "labels": labels,
-            "series": {"ok": ok, "failed": failed, "events": events, "failed_logins": logins},
+            "series": {"ok": ok, "failed": failed, "events": events, "failed_logins": logins,
+                       "delay": delay},
+            "delay": {"events": dtot[0], "within_1min": int(dtot[1] or 0),
+                      "avg": round(float(dtot[2]), 1) if dtot[2] is not None else None,
+                      "max": round(float(dtot[3]), 1) if dtot[3] is not None else None},
             "totals": {"requests": tot[0], "events": int(tot[1]), "bytes": int(tot[2]),
                        "avg_ms": round(float(tot[3]), 1), "failed": int(tot[4]),
                        "failed_logins": sum(logins)},

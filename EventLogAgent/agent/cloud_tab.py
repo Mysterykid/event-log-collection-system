@@ -74,6 +74,12 @@ class CloudTab:
         btns.grid(row=len(rows), column=0, columnspan=2, sticky="w", pady=(8, 0))
         ttk.Button(btns, text="↻ Send now", command=self.up.send_now).pack(side="left")
         ttk.Button(btns, text="Disconnect from server", command=self._disconnect).pack(side="left", padx=8)
+        # same variable as Options > Start at login, so both always agree
+        ttk.Checkbutton(self.info, text="Start the agent automatically when I log in "
+                                        "(runs hidden in the tray and keeps sending logs)",
+                        variable=app.autostart_var,
+                        command=lambda: app.toggle_autostart(app.autostart_var.get())).grid(
+            row=len(rows) + 1, column=0, columnspan=2, sticky="w", pady=(8, 0))
 
         # ------------------------------------------------------- options
         opts = ttk.LabelFrame(parent, text="What to send", padding=10)
@@ -185,8 +191,15 @@ class CloudTab:
         self.url_var.set(res.server_url)
         self.up.reload_settings()
         self.app.status_var.set(f"Registered as agent {res.agent_id}; sending logs ...")
-        messagebox.showinfo("Registered", "This device is now connected to the server.\n"
-                                          "Logs will be sent automatically in the background.")
+        if self.app.flags.get("autostart"):
+            messagebox.showinfo("Registered", "This device is now connected to the server.\n"
+                                              "Logs will be sent automatically in the background.")
+        elif messagebox.askyesno(
+                "Registered", "This device is now connected to the server.\n\n"
+                              "Start the IT-BB Agent automatically when you log in to this computer?\n"
+                              "It runs hidden in the tray and keeps sending logs, so you do not have to "
+                              "open it again.\n\nYou can change this later: Cloud tab or Options menu."):
+            self.app.toggle_autostart(True)
         self.refresh()
 
     def _disconnect(self) -> None:

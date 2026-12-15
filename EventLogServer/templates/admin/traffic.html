@@ -31,10 +31,28 @@
   </div>
 
   <section class="card mt">
+    <div class="card-head"><h3>Delivery delay</h3><span class="muted small" data-t="unit3"></span></div>
+    <p class="muted small chart-note">How long after an event happened on the device it reached the server.
+      Agents upload every 30 seconds. Events over 5 minutes are late: they waited in the agent's offline queue
+      (server or network down) or are history sent when a device first connects.</p>
+    <div class="grid grid-4 mt">
+      <div><span class="tile-label">Average delay</span><div class="tile-value" data-t="d_avg">–</div>
+        <span class="muted small">events under 5 minutes</span></div>
+      <div><span class="tile-label">Within 1 minute</span><div class="tile-value" data-t="d_pct">–</div>
+        <span class="muted small" data-t="d_count">–</span></div>
+      <div><span class="tile-label">Slowest on-time event</span><div class="tile-value" data-t="d_max">–</div>
+        <span class="muted small">under 5 minutes</span></div>
+      <div><span class="tile-label">Late events</span><div class="tile-value" data-t="d_late">–</div>
+        <span class="muted small">over 5 minutes</span></div>
+    </div>
+    <div id="chart-delay" class="chart mt"></div>
+  </section>
+
+  <section class="card mt">
     <div class="card-head"><h3>Uploads per agent</h3><span class="muted small">counts only, no log contents</span></div>
     <div class="table-wrap"><table>
-      <thead><tr><th>Agent</th><th>Owner</th><th class="num">Requests</th><th class="num">Events</th><th class="num">Data</th><th class="num">Failed</th><th>Last request</th></tr></thead>
-      <tbody id="tbl-agents"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
+      <thead><tr><th>Agent</th><th>Owner</th><th class="num">Requests</th><th class="num">Events</th><th class="num">Data</th><th class="num">Failed</th><th class="num">Avg delay</th><th>Last request</th></tr></thead>
+      <tbody id="tbl-agents"><tr><td colspan="8" class="muted">Loading…</td></tr></tbody>
     </table></div>
   </section>
 

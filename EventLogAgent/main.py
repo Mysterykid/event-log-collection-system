@@ -3,6 +3,8 @@
     python main.py                 open the GUI
     python main.py --cli           print events in the terminal (no GUI)
     python main.py --cli --json out.json --hours 24 --all-levels
+    python main.py --register https://SERVER TOKEN     register this device and exit
+    python main.py --autostart on|off                  start at login (in the tray) or not
 """
 
 import argparse
@@ -57,12 +59,16 @@ def main() -> int:
     p.add_argument("--elevated", action="store_true", help=argparse.SUPPRESS)
     p.add_argument("--register", nargs=2, metavar=("SERVER_URL", "TOKEN"),
                    help="register this device with the cloud server and exit")
+    p.add_argument("--autostart", choices=("on", "off"),
+                   help="turn 'start at login' on or off and exit (used by the Windows installer)")
     p.add_argument("--headless", action="store_true",
                    help="no GUI: only collect and upload to the cloud (for servers / services)")
     args = p.parse_args()
 
     if args.register:
         return run_register(*args.register)
+    if args.autostart:
+        return run_autostart(args.autostart == "on")
     if args.headless:
         return run_headless()
     if args.cli or args.device:
@@ -110,6 +116,18 @@ def run_register(url: str, token: str) -> int:
         print(f"Registration failed: {exc}", file=sys.stderr)
         return 1
     print(f"Registered with {s.server_url}\nAgent ID: {s.agent_id}")
+    return 0
+
+
+def run_autostart(enable: bool) -> int:
+    from agent.platform_utils import log, set_autostart, setup_logging
+    setup_logging()
+    err = set_autostart(enable)
+    log.info("--autostart %s: %s", "on" if enable else "off", err or "ok")
+    if err:
+        print(f"Start at login: {err}", file=sys.stderr)
+        return 1
+    print("Start at login " + ("enabled" if enable else "disabled"))
     return 0
 
 

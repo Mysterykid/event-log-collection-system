@@ -148,5 +148,74 @@ const Charts = (() => {
     container.appendChild(lg);
   }
 
-  return { stacked, hstack, donut, tooltip };
+  /** Lines over time: labels[i], series[{label,color,values[], dash?}] (null = no data, the line breaks).
+      max: fixed top of the scale (e.g. 100 for %), otherwise rounded up from the data.
+      format(v): text for values; tip(i): extra tooltip rows. Hover shows a crosshair. */
+  function lines(container, { labels, tick, title, series, max, format = fmt, tip, height = 220 }) {
+    container.innerHTML = "";
+    const W = Math.max(container.clientWidth, 320), H = height;
+    const m = { t: 10, r: 10, b: 26, l: 52 };
+    const iw = W - m.l - m.r, ih = H - m.t - m.b;
+    const all = series.flatMap(s => s.values).filter(v => v !== null && v !== undefined);
+    const top = max || niceMax(Math.max(...all, 1) * 1.1);
+    const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", height: H, role: "img",
+                            "aria-label": title || "Line chart" }, container);
+    for (let k = 0; k <= 4; k++) {
+      const y = m.t + ih - (ih * k) / 4;
+      el("line", { x1: m.l, x2: W - m.r, y1: y, y2: y, class: "grid-line" }, svg);
+      el("text", { x: m.l - 6, y: y + 4, class: "axis-label", "text-anchor": "end" }, svg).textContent = format(top * k / 4);
+    }
+    const n = labels.length, X = i => m.l + (n > 1 ? (iw * i) / (n - 1) : iw / 2);
+    const Y = v => m.t + ih - (Math.min(v, top) / top) * ih;
+    const every = Math.ceil(n / Math.max(1, Math.floor(iw / 70)));
+    labels.forEach((lab, i) => {
+      if (i % every === 0)
+        el("text", { x: X(i), y: H - 8, class: "axis-label", "text-anchor": i === 0 ? "start" : "middle" }, svg)
+          .textContent = tick ? tick(lab) : lab;
+    });
+    series.forEach(s => {
+      let d = "", pen = false, alone = [];
+      s.values.forEach((v, i) => {
+        if (v === null || v === undefined) { pen = false; return; }
+        const prevGap = i === 0 || s.values[i - 1] === null || s.values[i - 1] === undefined;
+        const nextGap = i === n - 1 || s.values[i + 1] === null || s.values[i + 1] === undefined;
+        if (prevGap && nextGap) alone.push(i);              // a single point: draw a dot
+        d += `${pen ? "L" : "M"}${X(i).toFixed(1)},${Y(v).toFixed(1)}`;
+        pen = true;
+      });
+      el("path", { d, fill: "none", stroke: s.color, "stroke-width": 2, "stroke-linejoin": "round",
+                   "stroke-linecap": "round", "stroke-dasharray": s.dash || "none" }, svg);
+      alone.forEach(i => el("circle", { cx: X(i), cy: Y(s.values[i]), r: 2.5, fill: s.color }, svg));
+    });
+    if (!all.length)
+      el("text", { x: m.l + iw / 2, y: m.t + ih / 2, class: "axis-label", "text-anchor": "middle" }, svg)
+        .textContent = "No data yet for this period";
+    // crosshair + dots + tooltip
+    const cross = el("line", { y1: m.t, y2: m.t + ih, class: "crosshair", visibility: "hidden" }, svg);
+    const dots = series.map(s => el("circle", { r: 4, fill: s.color, stroke: "var(--surface)", "stroke-width": 2,
+                                                visibility: "hidden" }, svg));
+    const hit = el("rect", { x: m.l, y: m.t, width: iw, height: ih, fill: "transparent" }, svg);
+    hit.addEventListener("mousemove", e => {
+      const r = svg.getBoundingClientRect();
+      const x = (e.clientX - r.left) * (W / r.width);
+      const i = Math.max(0, Math.min(n - 1, Math.round(((x - m.l) / iw) * (n - 1))));
+      cross.setAttribute("x1", X(i)); cross.setAttribute("x2", X(i)); cross.setAttribute("visibility", "visible");
+      series.forEach((s, k) => {
+        const v = s.values[i], has = v !== null && v !== undefined;
+        dots[k].setAttribute("visibility", has ? "visible" : "hidden");
+        if (has) { dots[k].setAttribute("cx", X(i)); dots[k].setAttribute("cy", Y(v)); }
+      });
+      tooltip(`<b>${esc(tick ? tick(labels[i], true) : labels[i])}</b>` + series.map(s => {
+        const v = s.values[i];
+        return `<div><i style="background:${s.color}"></i>${esc(s.label)}<span>${v === null || v === undefined ? "no data" : format(v)}</span></div>`;
+      }).join("") + (tip ? tip(i) : ""), e);
+    });
+    hit.addEventListener("mouseleave", () => {
+      tooltip(null); cross.setAttribute("visibility", "hidden");
+      dots.forEach(d => d.setAttribute("visibility", "hidden"));
+    });
+    if (series.length > 1) legend(container, series);
+  }
+
+  return { stacked, hstack, donut, lines, tooltip };
 })();

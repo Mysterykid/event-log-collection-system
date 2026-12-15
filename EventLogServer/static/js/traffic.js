@@ -30,7 +30,20 @@
     set("invalid", data.invalid_keys.reduce((s, r) => s + r.count, 0).toLocaleString());
     set("failed_logins", t.failed_logins.toLocaleString());
     const unit = data.unit === "minute" ? "per minute, your local time" : "per hour, your local time";
-    set("unit", unit); set("unit2", unit);
+    set("unit", unit); set("unit2", unit); set("unit3", unit);
+    const secs = v => v === null ? "–" : v < 90 ? `${v.toFixed(v < 10 ? 1 : 0)} s` : `${(v / 60).toFixed(1)} min`;
+    const dl = data.delay, late = data.series.delay[3].reduce((s, v) => s + v, 0);
+    set("d_avg", secs(dl.avg)); set("d_max", secs(dl.max));
+    set("d_pct", dl.events ? `${Math.round(100 * dl.within_1min / dl.events)}%` : "–");
+    set("d_count", `${dl.within_1min.toLocaleString()} of ${dl.events.toLocaleString()} events`);
+    set("d_late", late.toLocaleString());
+    Charts.stacked(document.getElementById("chart-delay"), {
+      labels: data.labels, tick, title: "Events by delivery delay over time",
+      series: [{ label: "Under 30 s", color: "var(--seq-1)", values: data.series.delay[0] },
+               { label: "30 s – 1 min", color: "var(--seq-2)", values: data.series.delay[1] },
+               { label: "1 – 5 min", color: "var(--seq-3)", values: data.series.delay[2] },
+               { label: "Over 5 min (late)", color: "var(--seq-4)", values: data.series.delay[3] }],
+    });
     Charts.stacked(document.getElementById("chart-requests"), {
       labels: data.labels, tick, title: "Agent requests over time",
       series: [{ label: "Successful", color: "var(--c-info)", values: data.series.ok },
@@ -45,8 +58,9 @@
         <td>${esc(a.owner)}</td><td class="num">${a.requests.toLocaleString()}</td>
         <td class="num strong">${a.events.toLocaleString()}</td><td class="num nowrap">${size(a.bytes)}</td>
         <td class="num ${a.failed ? "strong" : "muted"}">${a.failed}</td>
+        <td class="num nowrap">${a.delay === null ? '<span class="muted">–</span>' : secs(a.delay)}</td>
         <td class="nowrap"><time data-utc="${a.last}" data-format="ago"></time></td></tr>`).join("")
-      || none(7, "No agent traffic in this period.");
+      || none(8, "No agent traffic in this period.");
     document.getElementById("tbl-keys").innerHTML = data.invalid_keys.map(r => `
       <tr><td class="mono">${esc(r.ip)}</td><td class="num strong">${r.count}</td>
         <td class="mono small">${esc(r.path)}</td><td class="nowrap"><time data-utc="${r.last}" data-format="ago"></time></td></tr>`).join("")

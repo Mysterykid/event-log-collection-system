@@ -35,4 +35,46 @@
     } catch { /* keep the last values */ }
   }
   setInterval(refresh, 10000);
+
+  // ---------------------------------------------------- resources over time
+  let period = "24h", hist = null;
+  const pct = v => `${Math.round(v)}%`;
+  function tick(iso, long) {                       // local time
+    const d = new Date(iso);
+    const t = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const day = d.toLocaleDateString([], { month: "short", day: "numeric" });
+    if (long) return `${day}, ${t}`;
+    return period === "7d" ? (d.getHours() === 0 ? day : t) : t;
+  }
+  function drawHistory() {
+    if (!hist) return;
+    const peak = i => hist.cpu_peak[i] === null ? "" :
+      `<div class="tip-total">Highest minute<span>CPU ${pct(hist.cpu_peak[i])} · Mem ${pct(hist.memory_peak[i])}</span></div>`;
+    Charts.lines(document.getElementById("chart-usage"), {
+      labels: hist.times, tick, title: "CPU and memory use over time", max: 100, format: pct, tip: peak,
+      series: [{ label: "CPU", color: "var(--c-info)", values: hist.cpu },
+               { label: "Memory", color: "var(--c-series2)", values: hist.memory, dash: "6 4" }],
+    });
+    Charts.lines(document.getElementById("chart-db"), {
+      labels: hist.times, tick, title: "Database size over time", format: size,
+      series: [{ label: "Database", color: "var(--c-info)", values: hist.db_size }],
+    });
+    const per = { 60: "per minute", 600: "per 10 minutes", 3600: "per hour" }[hist.step];
+    document.querySelector('[data-h="unit"]').textContent = `(average ${per}, your local time)`;
+    const known = hist.db_size.filter(v => v !== null);
+    const grow = known.length > 1 ? known[known.length - 1] - known[0] : null;
+    document.querySelector('[data-h="growth"]').textContent =
+      grow === null ? "" : `(${grow >= 0 ? "+" : "−"}${size(Math.abs(grow))} in this period)`;
+  }
+  async function loadHistory() {
+    document.querySelectorAll("[data-hperiod]").forEach(b => b.classList.toggle("active", b.dataset.hperiod === period));
+    try { hist = await ELS.api(`/api/v1/admin/system/history?period=${period}`); drawHistory(); }
+    catch (err) { ELS.toast("Could not load the resource history: " + err.message, "error"); }
+  }
+  document.querySelectorAll("[data-hperiod]").forEach(b => b.addEventListener("click", () => {
+    period = b.dataset.hperiod; loadHistory();
+  }));
+  let rt; window.addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(drawHistory, 150); });
+  loadHistory();
+  setInterval(() => { if (!document.hidden) loadHistory(); }, 60000);
 })();

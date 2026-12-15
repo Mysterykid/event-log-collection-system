@@ -37,6 +37,27 @@
     <span class="muted small">machine up {{ s.boot_uptime | duration }}</span></div>
 </div>
 
+<section class="card mt" id="history">
+  <div class="card-head">
+    <h3>Server resources over time</h3>
+    <div class="segmented" role="group" aria-label="Period">
+      <button type="button" data-hperiod="1h">Last hour</button>
+      <button type="button" data-hperiod="24h" class="active">24 hours</button>
+      <button type="button" data-hperiod="7d">7 days</button>
+    </div>
+  </div>
+  <div class="grid grid-2">
+    <div>
+      <p class="muted small chart-note">CPU and memory, % used <span data-h="unit"></span></p>
+      <div id="chart-usage" class="chart"></div>
+    </div>
+    <div>
+      <p class="muted small chart-note">Database size <span data-h="growth"></span></p>
+      <div id="chart-db" class="chart"></div>
+    </div>
+  </div>
+</section>
+
 <div class="grid grid-2 mt">
   <section class="card">
     <div class="card-head"><h3>{{ icon("alert") }} System alerts</h3><span class="muted small">last 30 days</span></div>
@@ -65,4 +86,7 @@
   </section>
 </div>
 {% endblock %}
-{% block scripts %}<script src="{{ url_for('static', path='js/admin.js') }}?v={{ asset_version }}"></script>{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', path='js/charts.js') }}?v={{ asset_version }}"></script>
+<script src="{{ url_for('static', path='js/admin.js') }}?v={{ asset_version }}"></script>
+{% endblock %}

@@ -46,3 +46,7 @@ def get_db() -> Iterator[Session]:
 def init_db() -> None:
     from . import models  # noqa: F401  (registers the tables)
     Base.metadata.create_all(engine)
+    # indexes added after the first release (create_all only adds them to new tables)
+    from sqlalchemy import text
+    with engine.begin() as c:
+        c.execute(text("CREATE INDEX IF NOT EXISTS ix_events_received ON events (received_at)"))

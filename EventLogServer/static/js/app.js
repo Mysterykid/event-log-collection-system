@@ -84,7 +84,16 @@ document.addEventListener("DOMContentLoaded", () => {
       t.textContent = show ? "Hide" : "Show";
       t.setAttribute("aria-label", show ? "Hide password" : "Show password");
     }
-    if (t.hasAttribute("data-toggle-sidebar")) document.getElementById("sidebar")?.classList.toggle("open");
+    if (t.hasAttribute("data-toggle-sidebar")) {
+      if (matchMedia("(max-width: 800px)").matches) {          // phone: slide the menu in and out
+        document.getElementById("sidebar")?.classList.toggle("open");
+      } else {                                                   // desktop: icons only, remembered
+        const on = document.body.classList.toggle("side-collapsed");
+        document.cookie = `itbb_sidebar=${on ? "collapsed" : "open"}; path=/; max-age=31536000; SameSite=Lax` +
+          (location.protocol === "https:" ? "; Secure" : "");
+        setTimeout(() => window.dispatchEvent(new Event("resize")), 180);   // charts redraw at the new width
+      }
+    }
     if (t.dataset.copy !== undefined) {
       const src = t.dataset.copyFrom ? document.querySelector(t.dataset.copyFrom) : null;
       ELS.copy(src ? (src.value || src.textContent).trim() : t.dataset.copy);

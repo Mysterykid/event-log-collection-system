@@ -53,6 +53,8 @@ table.compact td, table.compact th { padding: .4em .5em; }
 .chart-tip b { display: block; margin-bottom: .25rem; }
 .chart-tip div { display: flex; align-items: center; gap: .45rem; }
 .chart-tip div span { margin-left: auto; padding-left: 1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.crosshair { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart-note { margin: .4rem 0 0; }
 .tip-total { border-top: 1px solid var(--border); margin-top: .25rem; padding-top: .25rem; }
 
 /* ------------------------------------------------------------ log explorer */

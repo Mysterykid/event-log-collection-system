@@ -8,6 +8,7 @@ Every hour:
   * delete traffic / login history older than 7 days
   * open an alert when a device goes offline, resolve it when it is back
   * check server resources and attacks (sysmon.py) and alert the admins
+  * save CPU / memory / disk / database size for the System Dashboard chart
 Every hour also:
   * delete resolved alerts older than the retention period, and old
     notification history
@@ -25,8 +26,8 @@ from sqlalchemy import delete, select, update
 
 from . import alerts, config, notify, store, sysmon
 from .db import SessionLocal
-from .models import (Agent, Event, LoginAttempt, NotificationLog, RequestLog, SystemAlert,
-                     utcnow)
+from .models import (Agent, Event, LoginAttempt, NotificationLog, RequestLog, ServerStat,
+                     SystemAlert, utcnow)
 
 log = logging.getLogger("uvicorn.error")
 
@@ -61,6 +62,7 @@ def purge_history(db) -> int:
     cutoff = utcnow() - timedelta(days=config.REQUEST_LOG_DAYS)
     n = db.execute(delete(RequestLog).where(RequestLog.ts < cutoff)).rowcount
     n += db.execute(delete(LoginAttempt).where(LoginAttempt.ts < cutoff)).rowcount
+    n += db.execute(delete(ServerStat).where(ServerStat.ts < cutoff)).rowcount
     n += db.execute(delete(NotificationLog).where(
         NotificationLog.sent_at < utcnow() - timedelta(days=config.NOTIFICATION_LOG_DAYS))).rowcount
     n += db.execute(delete(SystemAlert).where(
@@ -81,6 +83,10 @@ def system_checks(db) -> int:
     return len(ids)
 
 
+def record_stats(db) -> int:
+    return sysmon.record(db)
+
+
 def purge_old_alerts(db) -> int:
     return alerts.purge_resolved(db, store.get_int(db, "retention_days") or config.RETENTION_DAYS)
 
@@ -91,6 +97,7 @@ JOBS: List[Tuple[Callable, int]] = [
     (remove_stale_pending, 60),
     (offline_devices, 60),
     (system_checks, 60),
+    (record_stats, 60),
     (purge_old_events, 3600),
     (purge_history, 3600),
     (purge_old_alerts, 3600),

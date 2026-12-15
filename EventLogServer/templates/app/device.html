@@ -12,9 +12,12 @@
       <div class="mono muted">{{ a.id }} &middot; key <span title="Key pointer - identifies the API key, not secret">{{ a.key_pointer }}_&bull;&bull;&bull;&bull;</span></div>
     </div>
   </div>
-  {% if a.status == "active" %}
-  <a class="btn btn-outline" href="/logs?agent_id={{ a.id }}">{{ icon("list") }} View logs</a>
-  {% endif %}
+  <div class="device-actions">
+    <a class="btn btn-ghost" href="/devices">&larr; All devices</a>
+    {% if a.status == "active" %}
+    <a class="btn btn-outline" href="/logs?agent_id={{ a.id }}">{{ icon("list") }} View logs</a>
+    {% endif %}
+  </div>
 </div>
 
 {# ------------------------------------------------------------ token / setup #}
@@ -41,17 +44,30 @@
   <h3 class="mt">Connect the {{ a.platform }} device</h3>
   {% set dl = downloads.get("windows" if win else "linux") %}
   {% if win %}
+  {% if dl %}
   <ol class="setup-steps">
-    <li>{% if dl %}<a class="btn btn-primary" href="{{ dl.url }}" download>{{ icon("download") }} Download IT-BB Agent for Windows</a>
-      <span class="muted small">{{ dl.file }}{% if dl.version %} &middot; v{{ dl.version }}{% endif %} &middot; {{ dl.size_text }}</span>
-      {% else %}<span class="muted">The Windows agent is not available on this server yet. Please ask the administrator.</span>{% endif %}</li>
-    <li>Run <b>IT-BB-Agent.exe</b> on the PC and allow the administrator prompt. Windows may say
-      <i>&ldquo;Windows protected your PC&rdquo;</i> because the program is not signed: click <b>More info</b> &rarr; <b>Run anyway</b>.</li>
-    <li>Open the <b>Cloud</b> tab. Server URL:
-      <span class="copy-inline"><code id="srv-url">{{ server_url }}</code>
-      <button type="button" class="btn btn-sm btn-ghost" data-copy data-copy-from="#srv-url">Copy</button></span></li>
-    <li>Paste the enrollment token and click <b>Register this device</b>. This page turns <b>Online</b> within a minute.</li>
+    <li>On the PC, right-click <b>Start</b> and open <b>Terminal (Admin)</b> or <b>Windows PowerShell (Admin)</b>.</li>
+    <li>Paste this command and press Enter. It downloads the agent, registers the device with your token,
+      asks if the agent should start when you log in, and starts it in the tray:
+      <pre class="code" id="install-cmd-win">&amp; ([scriptblock]::Create((irm {{ server_url }}/install.ps1))) -Token '{{ token }}'</pre>
+      <button type="button" class="btn btn-sm btn-primary" data-copy data-copy-from="#install-cmd-win">Copy command</button></li>
+    <li>This page turns <b>Online</b> within a minute.</li>
   </ol>
+  <details class="cli">
+    <summary>Or download the program and register it by hand</summary>
+    <ol class="setup-steps">
+      <li><a class="btn btn-sm btn-outline" href="{{ dl.url }}" download>{{ icon("download") }} Download IT-BB Agent for Windows</a>
+        <span class="muted small">{{ dl.file }}{% if dl.version %} &middot; v{{ dl.version }}{% endif %} &middot; {{ dl.size_text }}</span></li>
+      <li>Run <b>IT-BB-Agent.exe</b> and allow the administrator prompt. Windows may say
+        <i>&ldquo;Windows protected your PC&rdquo;</i> because the program is not signed with a paid certificate:
+        click <b>More info</b> &rarr; <b>Run anyway</b>. (The command above does not show this warning.)</li>
+      <li>Open the <b>Cloud</b> tab. Server URL:
+        <span class="copy-inline"><code id="srv-url">{{ server_url }}</code>
+        <button type="button" class="btn btn-sm btn-ghost" data-copy data-copy-from="#srv-url">Copy</button></span></li>
+      <li>Paste the enrollment token, click <b>Register this device</b>, and choose whether it starts when you log in.</li>
+    </ol>
+  </details>
+  {% else %}<p class="muted">The Windows agent is not available on this server yet. Please ask the administrator.</p>{% endif %}
   {% else %}
   <p>Run this one command on the device. It downloads the agent, registers the device with your token and keeps
     the agent running in the background, also after a restart (needs <code>python3</code> and <code>curl</code>):</p>
@@ -71,10 +87,14 @@
     </ol>
   </details>
   {% endif %}
-  <form method="post" action="/devices/{{ a.id }}/token/cancel" class="inline-form" data-confirm="Cancel this enrollment token? It will stop working.">
-    <input type="hidden" name="csrf_token" value="{{ csrf }}">
-    <button class="btn btn-sm btn-ghost" type="submit">Cancel token</button>
-  </form>
+  <div class="token-foot">
+    <a class="btn btn-primary" href="/devices">Done, back to devices</a>
+    <span class="muted small">The device appears in the list as <b>Pending</b> until the agent connects.</span>
+    <form method="post" action="/devices/{{ a.id }}/token/cancel" class="token-cancel" data-confirm="Cancel this enrollment token? It will stop working.">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <button class="btn btn-sm btn-ghost" type="submit">Cancel token</button>
+    </form>
+  </div>
 </div>
 {% elif a.status != "active" %}
 <div class="card token-card expired">

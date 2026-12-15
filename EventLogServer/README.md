@@ -42,9 +42,16 @@ On the website, go to **Devices → Add device**, choose Windows or Linux and a 
 (viewable any time on the device page, valid for 48 hours, works once).
 The device page shows how to install the agent:
 
-* **Windows**: a **Download IT-BB Agent for Windows** button (`IT-BB-Agent.exe`, no Python needed). Run it,
-  open the **Cloud** tab, enter the server URL and the token, then click **Register this device**.
-  The `.exe` is not code-signed, so Windows SmartScreen may ask once: **More info -> Run anyway**.
+* **Windows**: one command in PowerShell (as administrator) that downloads the agent to
+  `C:\Program Files\IT-BB Agent`, checks its SHA-256, registers the device, asks whether the agent should
+  start at login, adds a Start menu shortcut and starts it in the tray:
+  `& ([scriptblock]::Create((irm https://SERVER/install.ps1))) -Token 'TOKEN'` (add `-Startup yes` or `no`
+  to skip the question). Because PowerShell downloads the file, SmartScreen does not show
+  "Windows protected your PC". A **Download IT-BB Agent for Windows** button (`IT-BB-Agent.exe`) is also
+  offered: run it, open the **Cloud** tab, enter the server URL and token and click **Register this device**.
+  That `.exe` is not code-signed, so SmartScreen asks once: **More info -> Run anyway**.
+* **Start at login** is the user's choice: the agent asks after registering, and it can be changed any time
+  with the checkbox in the **Cloud** tab or **Options -> Start at login**.
 * **Linux**: one command that downloads the agent, registers the device and runs it as the
   `itbb-agent` systemd service (needs `python3` and `curl`):
   `curl -fsSL https://SERVER/install.sh | sudo sh -s -- TOKEN`.
@@ -62,7 +69,7 @@ py build_agent.py
 
 This writes `IT-BB-Agent.exe`, `itbb-agent-linux.tar.gz` and `manifest.json` (version, size, SHA-256)
 to `downloads/` (or `ELS_DOWNLOADS_DIR`). Copy that folder to the server whenever the agent changes.
-They are served at `/download/agent/windows`, `/download/agent/linux` and `/install.sh` without a login:
+They are served at `/download/agent/windows`, `/download/agent/linux`, `/install.sh` and `/install.ps1` without a login:
 the agent code is not secret, only an enrollment token can register a device.
 
 Or register from the command line:

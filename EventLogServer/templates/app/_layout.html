@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_macros.html" import icon, flashes %}
-{% block body_class %}app{% endblock %}
+{% block body_class %}app{{ ' side-collapsed' if request.cookies.get('itbb_sidebar') == 'collapsed' }}{% endblock %}
 {% block body %}
 <aside class="sidebar" id="sidebar">
   <a class="brand" href="{{ '/admin' if user.is_admin else '/overview' }}">
@@ -12,16 +12,16 @@
   <nav class="side-nav">
     {% for url, label, ic in nav %}
       {% set active = path == url or (url not in ("/admin",) and path.startswith(url + "/")) %}
-      <a href="{{ url }}" class="{{ 'active' if active }}">{{ icon(ic) }}<span>{{ label }}</span>{% if badges.get(url) %}<span class="nav-badge" title="{{ badges[url] }} new">{{ badges[url] if badges[url] < 100 else "99+" }}</span>{% endif %}</a>
+      <a href="{{ url }}" class="{{ 'active' if active }}" title="{{ label }}">{{ icon(ic) }}<span>{{ label }}</span>{% if badges.get(url) %}<span class="nav-badge" title="{{ badges[url] }} new">{{ badges[url] if badges[url] < 100 else "99+" }}</span>{% endif %}</a>
     {% endfor %}
     <div class="side-sep"></div>
-    <a href="/account" class="{{ 'active' if path == '/account' }}">{{ icon("user") }}<span>My Account</span></a>
+    <a href="/account" class="{{ 'active' if path == '/account' }}" title="My Account">{{ icon("user") }}<span>My Account</span></a>
   </nav>
   <div class="side-foot">v{{ app_version }}</div>
 </aside>
 <div class="main">
   <header class="topbar">
-    <button type="button" class="icon-btn menu-btn" data-toggle-sidebar aria-label="Menu">{{ icon("menu") }}</button>
+    <button type="button" class="icon-btn menu-btn" data-toggle-sidebar aria-label="Show or hide the menu" title="Show or hide the menu">{{ icon("menu") }}</button>
     <h1 class="page-title">{% block page_title %}{{ title }}{% endblock %}</h1>
     <div class="top-actions">{% block top_actions %}{% endblock %}</div>
     <div class="user-menu">

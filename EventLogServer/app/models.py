@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Optional
 
-from sqlalchemy import (JSON, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text,
+from sqlalchemy import (JSON, BigInteger, Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text,
                         UniqueConstraint)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -114,6 +114,7 @@ class Event(Base):
         UniqueConstraint("agent_id", "record_key", name="uq_event_agent_record"),
         Index("ix_events_agent_time", "agent_id", "timestamp"),
         Index("ix_events_level_time", "level", "timestamp"),
+        Index("ix_events_received", "received_at"),
     )
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -167,6 +168,17 @@ class SystemAlert(Base):
     level: Mapped[str] = mapped_column(String(16))
     message: Mapped[str] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
+class ServerStat(Base):
+    """Server resource use, saved every minute for the System Dashboard chart (kept 7 days)."""
+    __tablename__ = "server_stats"
+
+    ts: Mapped[datetime] = mapped_column(DateTime, primary_key=True, default=utcnow)
+    cpu: Mapped[float] = mapped_column(Float)              # % of all cores, average over the minute
+    memory: Mapped[float] = mapped_column(Float)           # % used
+    disk: Mapped[float] = mapped_column(Float)             # % used (disk with the database)
+    db_size: Mapped[int] = mapped_column(BigInteger, default=0)
 
 
 class NotificationLog(Base):
