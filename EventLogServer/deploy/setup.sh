@@ -10,6 +10,8 @@
 # script means you accept the Let's Encrypt terms (https://letsencrypt.org/repository/).
 #
 # Safe to run again: it keeps the existing database, passwords and secret key.
+# Progress is printed as timestamped INFO lines; the full output of every command
+# goes to /var/log/itbb-install.log.
 set -euo pipefail
 
 DOMAIN="${1:-}"
@@ -24,18 +26,54 @@ DOWNLOADS=$ROOT/downloads
 ENV_FILE=/etc/itbb/itbb.env
 SVC=itbb
 
-say()  { printf '\n\033[1;34m==> %s\033[0m\n' "$*"; }
-fail() { printf '\n\033[1;31mERROR: %s\033[0m\n' "$*" >&2; exit 1; }
+LOG=/var/log/itbb-install.log
+STARTED=$(date +%s)
 
-[ "$(id -u)" -eq 0 ] || fail "run it with sudo"
+# Timestamped progress lines, also kept in the install log
+log() {
+  local level=$1; shift
+  local line
+  line="$(date '+%d/%m/%Y %H:%M:%S') $level: $*"
+  if [ "$level" = INFO ]; then echo "$line"; else echo "$line" >&2; fi
+  echo "$line" >>"$LOG" 2>/dev/null || true
+}
+info()    { log INFO "$@"; }
+warn()    { log WARNING "$@"; }
+section() { log INFO "--- $* ---"; }
+fail()    { log ERROR "$@"; log ERROR "Installation stopped. Full log: $LOG"; exit 1; }
+# Runs a command quietly; its output goes to the log, and is shown only if it fails
+run() {
+  echo "+ $*" >>"$LOG"
+  if ! "$@" >>"$LOG" 2>&1; then
+    local out
+    out=$(tail -n 15 "$LOG" | sed 's/^/    /')
+    log ERROR "Command failed: $*"
+    echo "$out" >&2
+    fail "See the command output above."
+  fi
+}
+
+[ "$(id -u)" -eq 0 ] || { echo "ERROR: run it with sudo" >&2; exit 1; }
+: >"$LOG"; chmod 600 "$LOG"
 [ -n "$DOMAIN" ] && [ -n "$EMAIL" ] || fail "usage: sudo bash setup.sh DOMAIN EMAIL   (e.g. it-bb.site you@example.com)"
 . /etc/os-release
 [ "${ID:-}" = ubuntu ] || fail "this script is for Ubuntu (found ${ID:-unknown})"
 OWNER="${SUDO_USER:-ubuntu}"      # the login that copies the agent downloads with scp
 cd /tmp                            # sudo -u postgres cannot read /root
 
-# ------------------------------------------------------------------ DNS check
-say "Checking that $DOMAIN points to this server"
+info "Starting IT-BB installation for $DOMAIN."
+info "Install log: $LOG"
+
+# ------------------------------------------------------------------ checks
+section "Checks"
+info "Verifying that the system meets the minimum requirements."
+MEM_MB=$(awk '/MemTotal/{print int($2/1024)}' /proc/meminfo)
+DISK_GB=$(df -Pm / | awk 'NR==2{print int($4/1024)}')
+info "Found $(nproc) CPU core(s), ${MEM_MB} MB memory and ${DISK_GB} GB free disk on Ubuntu ${VERSION_ID:-?}."
+[ "$MEM_MB" -ge 900 ] || fail "IT-BB needs at least 1 GB of memory (found ${MEM_MB} MB)."
+[ "$DISK_GB" -ge 2 ]  || fail "IT-BB needs at least 2 GB of free disk (found ${DISK_GB} GB)."
+[ "${VERSION_ID:-}" = 24.04 ] || warn "Tested on Ubuntu 24.04; this is ${VERSION_ID:-unknown}."
+info "Checking that $DOMAIN points to this server."
 MY_IP=$(curl -fsS --max-time 10 https://checkip.amazonaws.com | tr -d '[:space:]') || fail "cannot find this server's public IP"
 DNS_IP=$(getent ahostsv4 "$DOMAIN" | awk 'NR==1{print $1}' || true)
 [ "$DNS_IP" = "$MY_IP" ] || fail "$DOMAIN points to '${DNS_IP:-nothing}', but this server is $MY_IP.
@@ -44,44 +82,54 @@ NAMES=(-d "$DOMAIN")
 SERVER_NAMES="$DOMAIN"
 if [ "$(getent ahostsv4 "www.$DOMAIN" | awk 'NR==1{print $1}')" = "$MY_IP" ]; then
   NAMES+=(-d "www.$DOMAIN"); SERVER_NAMES="$DOMAIN www.$DOMAIN"
+  info "$DOMAIN and www.$DOMAIN point to $MY_IP."
 else
-  echo "www.$DOMAIN does not point here - the certificate will only cover $DOMAIN"
+  info "$DOMAIN points to $MY_IP."
+  warn "www.$DOMAIN does not point here; the certificate will only cover $DOMAIN."
 fi
 
 # ------------------------------------------------------------------ packages
+section "System packages"
 if ! swapon --show | grep -q .; then
-  say "Adding 1 GB swap (safety margin for a 2 GB server)"
-  fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile >/dev/null && swapon /swapfile
+  info "Adding 1 GB swap as a safety margin for small servers."
+  run fallocate -l 1G /swapfile
+  chmod 600 /swapfile; run mkswap /swapfile; run swapon /swapfile
   grep -q '^/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
 fi
-
-say "Installing packages (nginx, PostgreSQL, Python, certbot)"
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -q
-apt-get install -y -q git curl python3 python3-venv nginx postgresql certbot python3-certbot-nginx
-timedatectl set-timezone "$TZONE" || fail "unknown timezone $TZONE"
+info "Updating the package lists."
+export DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a
+run apt-get update
+info "Installing nginx, PostgreSQL, Python and certbot. This can take a few minutes."
+run apt-get install -y git curl python3 python3-venv nginx postgresql certbot python3-certbot-nginx
+info "System packages installed."
+timedatectl set-timezone "$TZONE" >>"$LOG" 2>&1 || fail "Unknown timezone $TZONE."
+info "Timezone set to $TZONE."
 
 # ------------------------------------------------------------------ code
+section "IT-BB server"
 id "$SVC" >/dev/null 2>&1 || useradd --system --home "$ROOT" --shell /usr/sbin/nologin "$SVC"
 mkdir -p "$ROOT"
 if [ -d "$SRC/.git" ]; then
-  say "Updating the code"
-  git -C "$SRC" pull --ff-only
+  info "Updating the IT-BB code from GitHub."
+  run git -C "$SRC" pull --ff-only
 else
-  say "Downloading the code"
-  git clone --depth 1 "$REPO" "$SRC"
+  info "Downloading the IT-BB code from GitHub."
+  run git clone --depth 1 "$REPO" "$SRC"
 fi
+info "Code is at version $(git -C "$SRC" rev-parse --short HEAD)."
 mkdir -p "$DOWNLOADS"
 chown "$OWNER:$SVC" "$DOWNLOADS"; chmod 755 "$DOWNLOADS"
 
-say "Installing the Python packages"
-[ -x "$VENV/bin/python" ] || python3 -m venv "$VENV"
-"$VENV/bin/pip" install -q --upgrade pip
-"$VENV/bin/pip" install -q -r "$APP/requirements.txt"
+info "Installing the Python packages."
+[ -x "$VENV/bin/python" ] || run python3 -m venv "$VENV"
+run "$VENV/bin/pip" install --upgrade pip
+run "$VENV/bin/pip" install -r "$APP/requirements.txt"
+info "Python packages installed."
 
 # ------------------------------------------------------------------ database + settings
-say "Setting up PostgreSQL"
-systemctl enable --now postgresql >/dev/null
+section "Database"
+info "Starting PostgreSQL."
+run systemctl enable --now postgresql
 psql_do() { sudo -u postgres psql -v ON_ERROR_STOP=1 -tAc "$1"; }
 if [ ! -f "$ENV_FILE" ]; then
   DB_PW=$(openssl rand -hex 24)
@@ -108,17 +156,19 @@ ELS_UPLOAD_INTERVAL=30
 ELS_NOTIFY_PER_HOUR=30
 EOF
   umask 022
-  echo "Created $ENV_FILE"
+  info "Created the settings file $ENV_FILE with a new database password and secret key."
 else
-  echo "Keeping the existing $ENV_FILE"
+  info "Keeping the existing settings file $ENV_FILE."
 fi
 chown root:"$SVC" /etc/itbb "$ENV_FILE"; chmod 750 /etc/itbb; chmod 640 "$ENV_FILE"
 ln -sfn "$ENV_FILE" "$APP/.env"       # manage.py reads the same settings
 [ "$(psql_do "SELECT 1 FROM pg_database WHERE datname='eventlog'")" = 1 ] \
   || psql_do "CREATE DATABASE eventlog OWNER eventlog" >/dev/null
+info "PostgreSQL database 'eventlog' is ready."
 
 # ------------------------------------------------------------------ service
-say "Creating the $SVC service"
+section "IT-BB service"
+info "Creating the $SVC service and the itbb-manage, itbb-update commands."
 cat > /etc/systemd/system/$SVC.service <<EOF
 [Unit]
 Description=IT-BB Event Log Collection Server
@@ -161,12 +211,27 @@ systemctl --no-pager --lines=5 status $SVC
 EOF
 chmod 755 /usr/local/bin/itbb-manage /usr/local/bin/itbb-update
 
-systemctl daemon-reload
-systemctl enable $SVC >/dev/null
-systemctl restart $SVC
+run systemctl daemon-reload
+run systemctl enable $SVC
+info "Starting service $SVC."
+run systemctl restart $SVC
+for _ in $(seq 1 30); do
+  curl -fsS -o /dev/null --max-time 2 http://127.0.0.1:8000/api/v1/health 2>/dev/null && break
+  sleep 1
+done
+if curl -fsS -o /dev/null --max-time 2 http://127.0.0.1:8000/api/v1/health 2>/dev/null; then
+  info "$SVC service started."
+else
+  journalctl -u $SVC -n 30 --no-pager >>"$LOG" 2>&1 || true
+  fail "The $SVC service did not start. See: sudo journalctl -u $SVC -n 50"
+fi
 
 # ------------------------------------------------------------------ nginx + HTTPS
-say "Configuring nginx"
+section "Web server and HTTPS"
+info "Configuring nginx."
+# Newer Ubuntu images already switch server_tokens on in nginx.conf; a second
+# copy makes nginx refuse to start, so keep only ours.
+sed -i 's/^\(\s*\)server_tokens/\1# server_tokens/' /etc/nginx/nginx.conf
 cat > /etc/nginx/conf.d/itbb-hardening.conf <<'EOF'
 server_tokens off;
 EOF
@@ -191,15 +256,17 @@ server {
 EOF
 ln -sfn /etc/nginx/sites-available/itbb /etc/nginx/sites-enabled/itbb
 rm -f /etc/nginx/sites-enabled/default
-nginx -t
-systemctl reload nginx
-
-say "Getting the HTTPS certificate from Let's Encrypt"
-certbot --nginx --non-interactive --agree-tos -m "$EMAIL" --redirect --keep-until-expiring "${NAMES[@]}"
-systemctl reload nginx
+run nginx -t
+run systemctl reload nginx
+info "nginx configured."
+info "Requesting the HTTPS certificate from Let's Encrypt."
+run certbot --nginx --non-interactive --agree-tos -m "$EMAIL" --redirect --keep-until-expiring "${NAMES[@]}"
+run systemctl reload nginx
+info "HTTPS certificate installed. It renews itself."
 
 # ------------------------------------------------------------------ backups
-say "Setting up the nightly database backup"
+section "Backups"
+info "Setting up the nightly database backup (03:00, kept 14 days)."
 cat > /usr/local/bin/itbb-backup <<'EOF'
 #!/bin/sh
 # Database backup to /var/backups/itbb (kept 14 days). Restore with:
@@ -231,21 +298,25 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 EOF
-systemctl daemon-reload
-systemctl enable --now itbb-backup.timer >/dev/null
+run systemctl daemon-reload
+run systemctl enable --now itbb-backup.timer
+info "Backup timer enabled."
 
 # ------------------------------------------------------------------ check
-say "Checking the website"
-sleep 3
-if curl -fsS -o /dev/null --max-time 15 "https://$DOMAIN/api/v1/health"; then
-  echo "https://$DOMAIN is up."
+section "Summary"
+sleep 2
+if curl -fsS -o /dev/null --max-time 15 "https://$DOMAIN/api/v1/health" 2>>"$LOG"; then
+  info "https://$DOMAIN is up."
 else
-  echo "The website did not answer yet. See: sudo journalctl -u $SVC -n 50"
+  warn "The website did not answer yet. See: sudo journalctl -u $SVC -n 50"
 fi
+TOOK=$(( $(date +%s) - STARTED ))
+info "Installation finished in $((TOOK / 60)) min $((TOOK % 60)) s."
+info "You can access the web interface at https://$DOMAIN"
 
 cat <<EOF
 
-Done. Next steps:
+Next steps:
   1. Create the first admin:      sudo itbb-manage create-admin admin --email you@example.com
   2. Copy the agent downloads from your PC (PowerShell, in EventLogServer):
        scp -i <key.pem> downloads/* $OWNER@$DOMAIN:$DOWNLOADS/

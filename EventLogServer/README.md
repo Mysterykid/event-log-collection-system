@@ -174,6 +174,8 @@ sudo itbb-manage create-admin admin --email you@example.com
 writes the settings to `/etc/itbb/itbb.env` (random database password and `ELS_SECRET_KEY`, HTTPS cookies,
 proxy mode, Telegram webhook), starts the service, gets the HTTPS certificate (renews itself) and adds a
 nightly database backup (`/var/backups/itbb`, kept 14 days). Running it again keeps the database and keys.
+It prints one timestamped `INFO:` line per step and the total install time at the end; the full output of
+every command goes to `/var/log/itbb-install.log`, and if a step fails its last lines are shown.
 
 **Agent downloads:** build them on Windows (`py build_agent.py`) and copy them to the server:
 
