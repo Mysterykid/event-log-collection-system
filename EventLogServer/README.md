@@ -177,13 +177,18 @@ nightly database backup (`/var/backups/itbb`, kept 14 days). Running it again ke
 It prints one timestamped `INFO:` line per step and the total install time at the end; the full output of
 every command goes to `/var/log/itbb-install.log`, and if a step fails its last lines are shown.
 
-**Agent downloads:** build them on Windows (`py build_agent.py`) and copy them to the server:
+**Agent downloads:** `setup.sh` and `itbb-update` get the newest agent from this repository's GitHub
+Releases and check its SHA-256. To publish a new version, raise `__version__` in
+`EventLogAgent/agent/__init__.py`, then on Windows (with the GitHub CLI signed in):
 
 ```
-scp -i labsuser.pem downloads/* ubuntu@it-bb.site:/opt/itbb/downloads/
+py build_agent.py
+py publish_agent.py
 ```
 
-**Day to day:** `sudo itbb-update` (latest code from GitHub + restart), `sudo journalctl -u itbb -f` (log),
+Then run `sudo itbb-update` on the server.
+
+**Day to day:** `sudo itbb-update` (latest code and agent from GitHub + restart), `sudo journalctl -u itbb -f` (log),
 `sudo itbb-backup` (backup now). With the AWS Learner Lab the server stops when the lab session ends and
 starts again with the lab; agents keep their events and upload them when the server is back.
 

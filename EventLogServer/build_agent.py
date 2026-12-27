@@ -9,8 +9,8 @@ Creates, in ./downloads (or ELS_DOWNLOADS_DIR):
   itbb-agent-linux.tar.gz     Linux, the agent's Python files + run_linux.sh
   manifest.json               version, size, SHA-256 and build time of each file
 
-Run it on your Windows PC before deploying, then copy the downloads folder to the
-server together with the rest of the code.
+Run it on your Windows PC, then publish the files with publish_agent.py. The server
+gets them from GitHub Releases (deploy/get-agent.sh).
 """
 
 from __future__ import annotations
@@ -113,7 +113,7 @@ def main() -> int:
         manifest[platform] = {"file": name, "version": version, "size": path.stat().st_size,
                               "sha256": sha256(path), "built": now}
     manifest_path.write_text(json.dumps(manifest, indent=2))
-    print("Done. Copy the downloads folder to the server with the code.")
+    print("Done. Publish the files with: py publish_agent.py")
     return 0
 
 

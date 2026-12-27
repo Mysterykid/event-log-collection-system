@@ -119,6 +119,12 @@ fi
 info "Code is at version $(git -C "$SRC" rev-parse --short HEAD)."
 mkdir -p "$DOWNLOADS"
 chown "$OWNER:$SVC" "$DOWNLOADS"; chmod 755 "$DOWNLOADS"
+info "Downloading the IT-BB agent files from GitHub Releases."
+if bash "$APP/deploy/get-agent.sh" "$DOWNLOADS" >>"$LOG" 2>&1; then
+  info "Agent files are ready for the Add device page."
+else
+  warn "The agent files could not be downloaded. The server still works; run 'sudo itbb-update' later."
+fi
 
 info "Installing the Python packages."
 [ -x "$VENV/bin/python" ] || run python3 -m venv "$VENV"
@@ -201,10 +207,11 @@ cd $APP && exec sudo -u $SVC $VENV/bin/python manage.py "\$@"
 EOF
 cat > /usr/local/bin/itbb-update <<EOF
 #!/bin/sh
-# Gets the latest code from GitHub and restarts IT-BB: sudo itbb-update
+# Gets the latest code and agent files from GitHub and restarts IT-BB: sudo itbb-update
 set -e
 git -C $SRC pull --ff-only
 $VENV/bin/pip install -q -r $APP/requirements.txt
+bash $APP/deploy/get-agent.sh $DOWNLOADS || echo "WARNING: the agent files were not updated." >&2
 systemctl restart $SVC
 sleep 3
 systemctl --no-pager --lines=5 status $SVC
@@ -318,12 +325,10 @@ cat <<EOF
 
 Next steps:
   1. Create the first admin:      sudo itbb-manage create-admin admin --email you@example.com
-  2. Copy the agent downloads from your PC (PowerShell, in EventLogServer):
-       scp -i <key.pem> downloads/* $OWNER@$DOMAIN:$DOWNLOADS/
-  3. Open https://$DOMAIN, sign in and fill in Settings (Telegram, e-mail, AI).
+  2. Open https://$DOMAIN, sign in and fill in Settings (Telegram, e-mail, AI).
 
 Useful commands:
-  sudo itbb-update                  get the latest code from GitHub and restart
+  sudo itbb-update                  get the latest code and agent from GitHub and restart
   sudo systemctl status $SVC        is it running?
   sudo journalctl -u $SVC -f        live server log
   sudo itbb-backup                  back up the database now
