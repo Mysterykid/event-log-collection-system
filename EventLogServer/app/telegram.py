@@ -37,7 +37,11 @@ router = APIRouter(include_in_schema=False)
 
 
 class TelegramError(Exception):
-    pass
+    """temporary=True: a network or Telegram fault, so the same call may work a moment later."""
+
+    def __init__(self, message: str, temporary: bool = False):
+        super().__init__(message)
+        self.temporary = temporary
 
 
 def call(token: str, method: str, payload: Optional[dict] = None, timeout: float = 15) -> Any:
@@ -52,16 +56,16 @@ def call(token: str, method: str, payload: Optional[dict] = None, timeout: float
         try:
             data = json.loads(exc.read())
         except ValueError:
-            raise TelegramError(f"Telegram answered HTTP {exc.code}")
+            raise TelegramError(f"Telegram answered HTTP {exc.code}", temporary=exc.code >= 500)
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise TelegramError(f"Cannot reach Telegram: {getattr(exc, 'reason', exc)}")
+        raise TelegramError(f"Cannot reach Telegram: {getattr(exc, 'reason', exc)}", temporary=True)
     except ValueError:
         raise TelegramError("Telegram sent an invalid answer")
     if not data.get("ok"):
-        desc = data.get("description", "unknown error")
-        if data.get("error_code") == 401:
+        desc, code = data.get("description", "unknown error"), data.get("error_code") or 0
+        if code == 401:
             desc = "the bot token is wrong"
-        raise TelegramError(f"Telegram: {desc}")
+        raise TelegramError(f"Telegram: {desc}", temporary=code == 429 or code >= 500)
     return data.get("result")
 
 

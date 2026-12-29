@@ -280,10 +280,20 @@ cat > /usr/local/bin/itbb-backup <<'EOF'
 #   sudo -u postgres pg_restore --clean -d eventlog FILE
 set -e
 DIR=/var/backups/itbb
+umask 077
 mkdir -p "$DIR"; chmod 700 "$DIR"
 FILE="$DIR/eventlog-$(date +%Y%m%d-%H%M).dump"
-sudo -u postgres pg_dump -Fc eventlog > "$FILE"
-chmod 600 "$FILE"
+trap 'rm -f "$FILE.part"' EXIT
+# After a reboot PostgreSQL may need a moment before it accepts connections
+n=0
+until pg_isready -q; do
+  n=$((n + 1))
+  [ "$n" -lt 60 ] || { echo "PostgreSQL is not ready" >&2; exit 1; }
+  sleep 1
+done
+# Written under another name first, so a failed backup never looks like a good one
+sudo -u postgres pg_dump -Fc eventlog > "$FILE.part"
+mv "$FILE.part" "$FILE"
 find "$DIR" -name 'eventlog-*.dump' -mtime +14 -delete
 echo "Backup written: $FILE"
 EOF
@@ -291,6 +301,8 @@ chmod 755 /usr/local/bin/itbb-backup
 cat > /etc/systemd/system/itbb-backup.service <<'EOF'
 [Unit]
 Description=IT-BB database backup
+Wants=postgresql.service
+After=postgresql.service
 [Service]
 Type=oneshot
 ExecStart=/usr/local/bin/itbb-backup

@@ -6,7 +6,8 @@ Which alerts go where is chosen by each user on My Account:
   * Device offline / back online: on/off (sent on both channels)
 At most config.NOTIFY_PER_HOUR messages per user and channel are sent per
 hour; the rest are skipped (the alerts are still on the Alerts page).
-Every attempt is written to the notification log.
+A Telegram message that fails because of a network fault is tried again.
+The result of every message is written to the notification log.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import html
 import logging
 import smtplib
 import ssl
+import time
 from datetime import timedelta
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
@@ -28,6 +30,7 @@ from .db import SessionLocal
 from .models import Agent, Alert, NotificationLog, User, utcnow
 
 log = logging.getLogger("uvicorn.error")
+TELEGRAM_RETRY_WAITS = (2, 5)          # seconds before the 2nd and 3rd try
 LEVEL_ICON = {"Critical": "🔴", "Error": "🟠", "Warning": "🟡", "Information": "🔵"}
 
 
@@ -126,6 +129,19 @@ def _over_limit(db: Session, user: User, channel: str) -> bool:
     return sent >= config.NOTIFY_PER_HOUR
 
 
+def _send_telegram(db: Session, chat_id: str, text: str) -> None:
+    """Send an alert, trying again after a temporary fault. If only Telegram's answer
+    was lost, the message can arrive twice; that is better than losing an alert."""
+    for wait in (*TELEGRAM_RETRY_WAITS, None):
+        try:
+            return telegram.send(db, chat_id, text)
+        except telegram.TelegramError as exc:
+            if wait is None or not exc.temporary:
+                raise
+            log.warning("telegram message failed, trying again in %s s: %s", wait, exc)
+            time.sleep(wait)
+
+
 def _deliver(db: Session, user: User, channel: str, texts: dict, alert_id: Optional[int]) -> bool:
     entry = NotificationLog(user_id=user.id, alert_id=alert_id, channel=channel,
                             subject=texts["subject"][:300])
@@ -133,7 +149,7 @@ def _deliver(db: Session, user: User, channel: str, texts: dict, alert_id: Optio
         if _over_limit(db, user, channel):
             raise NotifyError(f"Skipped: more than {config.NOTIFY_PER_HOUR} messages in the last hour")
         if channel == "telegram":
-            telegram.send(db, user.telegram_chat_id, texts["telegram"])
+            _send_telegram(db, user.telegram_chat_id, texts["telegram"])
         else:
             send_email(db, user.email, texts["subject"], texts["text"])
     except (NotifyError, telegram.TelegramError) as exc:

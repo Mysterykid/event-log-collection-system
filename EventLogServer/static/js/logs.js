@@ -1,12 +1,14 @@
 /* Log Explorer: filters, sortable columns, endless scrolling (more rows load
    as you scroll down), details panel with possible cause / possible solution,
-   CSV export. Filters and sort live in the URL so a view can be bookmarked or
+   CSV export. The list refreshes every 10 seconds. Filters and sort live in the URL so a view can be bookmarked or
    opened from the Overview page. */
 "use strict";
 
 (() => {
   const esc = ELS.escapeHtml;
   const CHUNK = 100;                           // rows fetched per scroll step
+  const REFRESH_MS = 10000;                    // new events appear by themselves
+  const REFRESH_MAX = 1000;                    // most rows the API returns in one request
   const form = document.getElementById("log-filters");
   const rowsEl = document.getElementById("log-rows");
   const moreEl = document.getElementById("more");
@@ -133,6 +135,59 @@
     }
     if (mine === run) fillScreen();
   }
+
+  // -------------------------------------------------------------- refresh
+  const liveNote = document.getElementById("live-note"), liveDot = liveNote.querySelector(".dot");
+  function live(text, ok = true) {
+    liveNote.querySelector(".live-text").textContent = text;
+    liveDot.classList.toggle("dot-online", ok); liveDot.classList.toggle("dot-offline", !ok);
+  }
+
+  /** Get the loaded rows again. The rows on screen stay where they are. */
+  async function refresh() {
+    if (document.hidden || loading) return;
+    if (items.length > REFRESH_MAX) return live(`Refresh paused: over ${REFRESH_MAX.toLocaleString()} rows loaded`, false);
+    const picked = getSelection();              // do not disturb someone copying text
+    if (picked && !picked.isCollapsed && rowsEl.contains(picked.anchorNode)) return;
+    loading = true;
+    const mine = run, p = filterParams();
+    p.set("limit", Math.max(CHUNK, items.length)); p.set("offset", 0);
+    try {
+      const data = await ELS.api("/api/v1/events?" + p.toString());
+      if (mine !== run) return;
+      live("Live, updates every 10 s");
+      const ids = list => list.map(e => e.id).join();
+      const same = ids(data.items) === ids(items) && rowsEl.querySelectorAll(".log-row").length === items.length;
+      total = data.total;
+      if (!same || !items.length) showRows(data.items);
+      status();
+    } catch (err) {
+      if (mine === run) live(`Could not refresh: ${err.message}`, false);
+    } finally {
+      if (mine === run) loading = false;
+    }
+    if (mine === run) fillScreen();
+  }
+
+  function showRows(list) {
+    const rowOf = id => { const i = items.findIndex(e => e.id === id); return i < 0 ? null : rowsEl.querySelector(`[data-i="${i}"]`); };
+    const focused = rowsEl.contains(document.activeElement) ? items[+document.activeElement.dataset.i]?.id : null;
+    const kept = new Set(list.map(e => e.id));
+    const top = rowsEl.getBoundingClientRect().top;
+    // when scrolled down, hold on to the first visible row that is still in the list
+    const anchor = top >= 0 ? null : [...rowsEl.querySelectorAll(".log-row")]
+      .find(tr => tr.getBoundingClientRect().top >= 0 && kept.has(items[+tr.dataset.i].id));
+    const anchorId = anchor && items[+anchor.dataset.i].id, before = anchor && anchor.getBoundingClientRect().top;
+    items = list;
+    rowsEl.innerHTML = list.length ? list.map(rowHtml).join("")
+      : `<tr><td colspan="7" class="muted center">No events. Try a longer time range or fewer filters.</td></tr>`;
+    ELS.localizeTimes(rowsEl);
+    if (focused) rowOf(focused)?.focus({ preventScroll: true });
+    if (anchorId) scrollBy({ top: rowOf(anchorId).getBoundingClientRect().top - before, behavior: "instant" });
+  }
+
+  setInterval(refresh, REFRESH_MS);
+  document.addEventListener("visibilitychange", refresh);   // up to date at once when the tab is opened again
 
   // keep loading while the end of the list is near the screen (scrolling or a tall window)
   const watcher = new IntersectionObserver(es => { if (es.some(e => e.isIntersecting)) loadMore(); },
