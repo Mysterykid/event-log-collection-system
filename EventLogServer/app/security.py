@@ -14,18 +14,18 @@ import base64
 import hashlib
 import hmac
 import secrets
-from datetime import datetime, timezone
-from typing import Optional
+from datetime import datetime, timedelta, timezone
+from typing import Optional, Tuple
 
 from fastapi import Depends, Header, HTTPException, Request, status
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from . import config
 from .db import get_db
 from .identity import looks_like_api_key
-from .models import Agent, User, utcnow
+from .models import Agent, LoginAttempt, User, utcnow
 
 TOKEN_PREFIX = "elt_"       # enrollment token
 
@@ -88,6 +88,55 @@ def client_ip(request: Request) -> str:
         if fwd:
             return fwd.split(",")[0].strip()
     return request.client.host if request.client else ""
+
+
+# -------------------------------------------------------------- password login
+MAX_FAILS_PER_USER = 5            # then the account is locked for LOCK_MINUTES
+LOCK_MINUTES = 15
+MAX_FAILS_PER_IP = 20             # per 15 minutes, any usernames
+
+
+def check_login(db: Session, ip: str, username: str, password: str) -> Tuple[Optional[User], str, int]:
+    """Check a username (or e-mail) and password, with the limits against password
+    guessing. Used by the login page and by the JSON API, so both share one count.
+    Returns (user, "", 200) or (None, message, HTTP status). Failures are saved here;
+    the caller records a successful login."""
+    name = username.strip()[:255]
+    now = utcnow()
+
+    def fail(message: str, code: int = 401) -> Tuple[None, str, int]:
+        db.add(LoginAttempt(username=name, ip=ip, ok=False))
+        db.commit()
+        return None, message, code
+
+    recent_ip_fails = db.scalar(select(func.count()).select_from(LoginAttempt).where(
+        LoginAttempt.ip == ip, LoginAttempt.ok.is_(False),
+        LoginAttempt.ts >= now - timedelta(minutes=15)))
+    if recent_ip_fails >= MAX_FAILS_PER_IP:
+        return fail("Too many failed logins from your network. Try again in 15 minutes.", 429)
+
+    user = db.scalar(select(User).where(or_(func.lower(User.username) == name.lower(),
+                                            User.email == name.lower())))
+    if user is None:
+        burn_time()
+        return fail("Wrong username or password.")
+    if user.locked_until and user.locked_until > now:
+        minutes = int((user.locked_until - now).total_seconds() // 60) + 1
+        return fail(f"Too many wrong passwords. This account is locked for {minutes} more "
+                    f"minute{'s' if minutes > 1 else ''}.", 429)
+    if not verify_password(password, user.password_hash):
+        user.failed_logins += 1
+        if user.failed_logins >= MAX_FAILS_PER_USER:
+            user.locked_until = now + timedelta(minutes=LOCK_MINUTES)
+            user.failed_logins = 0
+            return fail(f"Too many wrong passwords. This account is locked for {LOCK_MINUTES} minutes.", 429)
+        return fail("Wrong username or password.")
+    if not user.is_active:
+        return fail("This account has been disabled. Please contact the administrator.", 403)
+    if user.failed_logins or user.locked_until:
+        user.failed_logins, user.locked_until = 0, None
+        db.commit()
+    return user, "", 200
 
 
 # ---------------------------------------------------------------- agent auth
@@ -191,12 +240,13 @@ _basic = HTTPBasic(auto_error=False)
 
 def api_user(request: Request, creds: HTTPBasicCredentials | None = Depends(_basic),
              db: Session = Depends(get_db)) -> User:
-    """Logged-in website session, or HTTP Basic (for testing with /docs)."""
+    """Logged-in website session, or HTTP Basic (for testing with /docs).
+    Basic has the same limits on wrong passwords as the login page."""
     user = session_user(request, db)
     if user is None and creds:
-        u = db.scalar(select(User).where(User.username == creds.username))
-        if u and u.is_active and verify_password(creds.password, u.password_hash):
-            user = u
+        user, message, code = check_login(db, client_ip(request), creds.username, creds.password)
+        if user is None and code != 401:             # locked, blocked or disabled
+            raise HTTPException(code, message)
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Login required",
                             headers={"WWW-Authenticate": "Basic"})

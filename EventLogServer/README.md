@@ -111,7 +111,7 @@ Agent ID   AG3064-01-011226              API key   AK3064-01_x7Kp2QmZ...(40 lett
 | No duplicates | Each event has a `record_key` (a hash of its source, record ID and time), and the database has a unique constraint on (agent, record_key). Re-sending is always safe |
 | Offline | The agent keeps a local SQLite queue. If the server is unreachable it retries with back-off (15 s up to 5 min), then sends the backlog |
 | Heartbeat | Every 30 s. It updates last seen, IP, MAC and queue length. Full device info is sent every 30 min. An agent counts as offline after 3 minutes without contact |
-| Website logins | Passwords are hashed with **scrypt** (random salt). Signed session cookie (HttpOnly, SameSite=Lax, Secure on HTTPS), CSRF token on every form, 5 wrong passwords lock the account for 15 minutes, 20 failures per IP per 15 minutes block that IP |
+| Website logins | Passwords are hashed with **scrypt** (random salt). Signed session cookie (HttpOnly, SameSite=Lax, Secure on HTTPS), CSRF token on every form, 5 wrong passwords lock the account for 15 minutes, 20 failures per IP per 15 minutes block that IP. The JSON API, which also accepts HTTP Basic, uses the same limits and the same count |
 | Roles | `user`: sees only their own devices and logs. `admin`: manages the system (agents, keys, users, settings, traffic) and **cannot read log contents** |
 | Stored secrets | Enrollment tokens and admin settings such as AI / Telegram / SMTP keys are encrypted with Fernet, using a key derived from `ELS_SECRET_KEY` |
 | Times | Stored in UTC. The API returns ISO-8601 times with `Z` |
